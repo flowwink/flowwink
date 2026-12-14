@@ -1,16 +1,21 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { AdminLayout } from '@/components/admin/AdminLayout';
 import { AdminPageContainer } from '@/components/admin/AdminPageContainer';
 import { Card, CardContent, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
-import { Badge } from '@/components/ui/badge';
-import { ScrollArea } from '@/components/ui/scroll-area';
-import { Separator } from '@/components/ui/separator';
 import { Toggle } from '@/components/ui/toggle';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { useIsModuleEnabled } from '@/hooks/useModules';
+import { useIsMobile } from '@/hooks/use-mobile';
 import {
   HOME_SLUG,
   toWikiSlug,
@@ -20,35 +25,44 @@ import {
   useWikiBacklinks,
   useWikiPage,
   useWikiPages,
-  useWikiSearch,
 } from '@/hooks/useWiki';
 import { WikiMarkdown } from '@/components/admin/wiki/WikiMarkdown';
+import { WikiSourceEditor } from '@/components/admin/wiki/WikiSourceEditor';
+import { caretTop, lineAt, lineStartOffset, scrollParent } from '@/lib/source-lines';
+import { useUnsavedChanges, UnsavedChangesDialog } from '@/hooks/useUnsavedChanges';
+import { outgoingWikiLinks } from '@/lib/wiki-links';
 import { AIMarkdownToolbar } from '@/components/admin/AIMarkdownToolbar';
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
-import { WikiGroups } from '@/components/admin/wiki/WikiGroups';
+import { WikiNav } from '@/components/admin/wiki/WikiNav';
+import { WikiSearchDialog } from '@/components/admin/wiki/WikiSearchDialog';
 import { WikiTagEditor } from '@/components/admin/wiki/WikiTagEditor';
-import { tagsInUse } from '@/lib/wiki-tags';
 import { WikiTOC } from '@/components/admin/wiki/WikiTOC';
-import { WikiHistorySheet } from '@/components/admin/wiki/WikiHistorySheet';
+import { WikiHistoryList } from '@/components/admin/wiki/WikiHistoryList';
+import { WikiAsk } from '@/components/admin/wiki/WikiAsk';
+import { SidePanel, type SidePanelTab } from '@/components/admin/side-panel/SidePanel';
+import { ReadingColumn } from '@/components/admin/side-panel/ReadingColumn';
+import { ReadingTextSize } from '@/components/admin/side-panel/ReadingTextSize';
+import { READING_TEXT } from '@/hooks/useReadingTextSize';
+import { useSidePanelState } from '@/hooks/useSidePanelState';
+import { tagsInUse } from '@/lib/wiki-tags';
 
 import {
   BookOpen,
-  ChevronRight,
   Columns2,
-  Copy,
-  Edit3,
   Link2,
-  Plus,
+  MoreHorizontal,
+  PanelLeft,
+  PanelRight,
   Save,
-  Search,
-  Trash2,
+  Share,
   X,
 } from 'lucide-react';
 import { usePlatformFormat } from '@/hooks/usePlatformFormat';
 import { useAuth } from '@/hooks/useAuth';
 import { toast } from 'sonner';
 import { provenanceLabel } from '@/lib/agent-provenance';
+import { cn } from '@/lib/utils';
 
 
 /**
@@ -69,7 +83,7 @@ import { provenanceLabel } from '@/lib/agent-provenance';
  * sitter vid. En bredd som följde med från 34 tum till en laptop vore fel.
  */
 const SIDEBAR_KEY = 'wiki-sidebar-width';
-const SIDEBAR_DEFAULT = 288;
+const SIDEBAR_DEFAULT = 264;
 const SIDEBAR_MIN = 180;
 const SIDEBAR_MAX = 560;
 
@@ -81,6 +95,19 @@ function readStoredWidth(): number {
     // Private mode / blocked storage: the default is a perfectly good answer.
   }
   return SIDEBAR_DEFAULT;
+}
+
+/**
+ * Whether the page list is shown — the reader can put it away and read with
+ * nothing beside the text. Per device, like the width.
+ */
+const NAV_KEY = 'wiki-nav-open';
+function readNavOpen(): boolean {
+  try {
+    return localStorage.getItem(NAV_KEY) !== '0';
+  } catch {
+    return true;
+  }
 }
 
 export default function WikiPage() {
@@ -109,13 +136,32 @@ export default function WikiPage() {
   return <WikiPageInner />;
 }
 
+
+/**
+ * The wiki as a reading surface (Magnus 2026-12-12: "wikins fokus skall ligga på
+ * själva innehållet … mer Apple — mindre visuellt kluttar men fortsatt
+ * högeffektiv").
+ *
+ * Three places, each with one job:
+ * - LEFT, the page list (WikiNav): search first, then Pinned, Recent and every
+ *   page once. It can be put away.
+ * - MIDDLE, the page: a column of reading width, its title, ONE line of who and
+ *   when, and the text. Nothing else stands between the title and the first word.
+ * - RIGHT, the side panel (SidePanel), closed until asked for: Outline, Info
+ *   (tags, authors, address), History, Links, Ask. The same panel other surfaces
+ *   will adopt — the drawer Claude's app has for files, terminal and changes.
+ *
+ * The top bar carries the four actions that stay in one place: Edit, Share, the
+ * panel, and a menu for the rare ones (new page, delete).
+ */
 function WikiPageInner() {
   const { formatDateTime } = usePlatformFormat();
   const params = useParams<{ slug?: string }>();
   const navigate = useNavigate();
   const slug = params.slug || HOME_SLUG;
+  const isMobile = useIsMobile();
 
-  const { user } = useAuth();
+  const { user, isWriter } = useAuth();
   const { data: page, isLoading } = useWikiPage(slug);
   const { data: pages = [] } = useWikiPages();
   const { data: backlinks = [] } = useWikiBacklinks(slug);
@@ -147,14 +193,99 @@ function WikiPageInner() {
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
-  const [search, setSearch] = useState('');
   const [splitPreview, setSplitPreview] = useState(false);
-  const searchRef = useRef<HTMLInputElement>(null);
-  const { data: searchHits = [], isFetching: searching } = useWikiSearch(search);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [navOpen, setNavOpen] = useState<boolean>(readNavOpen);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const panel = useSidePanelState('wiki', 'outline');
 
-  // Hydrate form when page loads / changes.
+  /*
+   * One page in both modes. Switching between the text and its source keeps
+   * the paragraph you were at where it was on the screen: the rendered blocks
+   * carry the markdown line they came from (data-source-line), the editor
+   * finds that line's offset, and the scroll is corrected by the difference.
+   */
+  const readRef = useRef<HTMLDivElement>(null);
+  const editorRef = useRef<HTMLTextAreaElement>(null);
+  const anchorRef = useRef<{ line: number; top: number } | null>(null);
+
+  const startEditing = (from?: HTMLElement | null) => {
+    const root = readRef.current;
+    let block = from?.closest<HTMLElement>('[data-source-line]') ?? null;
+    if (!block && root) {
+      // No paragraph named: the first one at the top of the screen.
+      const scroller = scrollParent(root);
+      const viewTop = scroller === document.scrollingElement ? 0 : scroller.getBoundingClientRect().top;
+      block = [...root.querySelectorAll<HTMLElement>('[data-source-line]')]
+        .find((el) => el.getBoundingClientRect().bottom > viewTop + 8) ?? null;
+    }
+    anchorRef.current = block
+      ? { line: Number(block.dataset.sourceLine), top: block.getBoundingClientRect().top }
+      : null;
+    setEditing(true);
+  };
+
+  const rememberSourcePosition = () => {
+    const ta = editorRef.current;
+    if (!ta) { anchorRef.current = null; return; }
+    const scroller = scrollParent(ta);
+    const viewTop = scroller === document.scrollingElement ? 0 : scroller.getBoundingClientRect().top;
+    const viewBottom = viewTop + scroller.clientHeight;
+    const taTop = ta.getBoundingClientRect().top;
+    const caretY = taTop + caretTop(ta, ta.selectionStart);
+    if (document.activeElement === ta && caretY >= viewTop && caretY <= viewBottom) {
+      anchorRef.current = { line: lineAt(ta.value, ta.selectionStart), top: caretY };
+    } else {
+      // The caret is off screen: keep the line at the top of the view instead.
+      const lines = ta.value.split('\n').length;
+      const fraction = Math.min(1, Math.max(0, (viewTop - taTop) / Math.max(1, ta.offsetHeight)));
+      const line = Math.max(1, Math.round(fraction * lines) + 1);
+      anchorRef.current = { line, top: taTop + caretTop(ta, lineStartOffset(ta.value, line)) };
+    }
+  };
+
+  // Runs after the switch has been drawn (the editor has already fitted its
+  // height — a child's layout effect runs first), before the browser paints.
+  useLayoutEffect(() => {
+    const anchor = anchorRef.current;
+    anchorRef.current = null;
+    if (!anchor) return;
+    if (editing) {
+      const ta = editorRef.current;
+      if (!ta) return;
+      const offset = lineStartOffset(ta.value, anchor.line);
+      ta.focus({ preventScroll: true });
+      ta.setSelectionRange(offset, offset);
+      const y = ta.getBoundingClientRect().top + caretTop(ta, offset);
+      scrollParent(ta).scrollTop += y - anchor.top;
+    } else {
+      const root = readRef.current;
+      if (!root) return;
+      const blocks = [...root.querySelectorAll<HTMLElement>('[data-source-line]')];
+      const block = blocks.filter((el) => Number(el.dataset.sourceLine) <= anchor.line).pop() ?? blocks[0];
+      if (block) scrollParent(root).scrollTop += block.getBoundingClientRect().top - anchor.top;
+    }
+  }, [editing]);
+
+  const toggleNav = () => {
+    if (isMobile) { setMobileNavOpen((v) => !v); return; }
+    setNavOpen((v) => {
+      try { localStorage.setItem(NAV_KEY, v ? '0' : '1'); } catch { /* ignore */ }
+      return !v;
+    });
+  };
+
+  // Hydrate form when page loads / changes. Not while you are writing this
+  // same page: a refetch (window focus, an agent's save) hands a new object
+  // for the slug, and re-hydrating threw the writer out with the text lost —
+  // the longer edits a whole-page editor invites made that likelier.
+  const editingRef = useRef(editing);
+  editingRef.current = editing;
+  const hydratedSlug = useRef<string | null>(null);
   useEffect(() => {
     if (page) {
+      if (editingRef.current && hydratedSlug.current === slug) return;
+      hydratedSlug.current = slug;
       setTitle(page.title);
       setBody(page.content_md);
       setEditing(false);
@@ -166,11 +297,15 @@ function WikiPageInner() {
     }
   }, [page, isLoading, slug]);
 
+  // Opening a page from the list on a phone puts the list away.
+  useEffect(() => { setMobileNavOpen(false); }, [slug]);
+
   const dirty = editing && (title !== (page?.title ?? slug) || body !== (page?.content_md ?? ''));
 
   const handleSave = async () => {
     if (!title.trim()) return;
     await upsert.mutateAsync({ slug, title: title.trim(), content_md: body });
+    rememberSourcePosition();
     setEditing(false);
     toast.success('Page saved');
   };
@@ -178,6 +313,7 @@ function WikiPageInner() {
   const handleCancel = () => {
     if (dirty && !confirm('Discard unsaved changes?')) return;
     if (page) {
+      rememberSourcePosition();
       setTitle(page.title);
       setBody(page.content_md);
       setEditing(false);
@@ -186,7 +322,7 @@ function WikiPageInner() {
     }
   };
 
-  // Keyboard: ⌘/Ctrl+S saves, Esc cancels, ⌘/Ctrl+K focuses search, "e" edits.
+  // Keyboard: ⌘/Ctrl+S saves, Esc cancels, ⌘/Ctrl+K searches, "e" edits.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const mod = e.metaKey || e.ctrlKey;
@@ -195,7 +331,7 @@ function WikiPageInner() {
         void handleSave();
       } else if (mod && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        searchRef.current?.focus();
+        setSearchOpen(true);
       } else if (e.key === 'Escape' && editing) {
         handleCancel();
       } else if (
@@ -203,22 +339,19 @@ function WikiPageInner() {
         !editing &&
         !mod &&
         !(e.target instanceof HTMLInputElement) &&
-        !(e.target instanceof HTMLTextAreaElement)
+        !(e.target instanceof HTMLTextAreaElement) &&
+        !(e.target instanceof HTMLElement && e.target.isContentEditable)
       ) {
-        setEditing(true);
+        startEditing();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   });
 
-  // Warn on tab close with unsaved edits.
-  useEffect(() => {
-    if (!dirty) return;
-    const onBeforeUnload = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener('beforeunload', onBeforeUnload);
-    return () => window.removeEventListener('beforeunload', onBeforeUnload);
-  }, [dirty]);
+  // Unsaved edits survive a closed tab AND a click in the list, which stays
+  // beside the text while you write: both ask before leaving.
+  const { blocker } = useUnsavedChanges({ hasChanges: dirty });
 
   const handleDelete = async () => {
     if (!page) return;
@@ -254,13 +387,22 @@ function WikiPageInner() {
     () => (page?.content_md || '').trim().split(/\s+/).filter(Boolean).length,
     [page?.content_md],
   );
+  const minutes = Math.max(1, Math.round(words / 200));
+  const outgoing = useMemo(() => outgoingWikiLinks(page?.content_md || ''), [page?.content_md]);
 
   const copyMarkdown = async () => {
     await navigator.clipboard.writeText(page?.content_md || body || '');
     toast.success('Markdown copied — paste it into any LLM or chat');
   };
+  const copyLink = async () => {
+    await navigator.clipboard.writeText(window.location.href);
+    toast.success('Link copied — colleagues with access open this page');
+  };
 
-  const searching2 = search.trim().length >= 2;
+  // A timestamp as a short day ("3 dec") — the line under the title is a glance.
+  const day = (ts: string) => formatDateTime(ts, { year: undefined, month: 'short', day: 'numeric', hour: undefined, minute: undefined });
+  const createdBy = page ? provenanceOf(page.created_by, page.created_by_agent) : null;
+  const updatedBy = page ? provenanceOf(page.updated_by, page.updated_by_agent) : null;
 
   // Sidebar width: dragged, clamped, remembered per device.
   const [sidebarWidth, setSidebarWidth] = useState<number>(readStoredWidth);
@@ -291,301 +433,352 @@ function WikiPageInner() {
     try { localStorage.setItem(SIDEBAR_KEY, String(next)); } catch { /* ignore */ }
   };
 
+  // Writing is the same page as reading: the list stays where it is (moving it
+  // shifted the whole column sideways — Magnus 2026-12-13), and leaving with
+  // unsaved text asks first. The panel steps aside: what it shows is about the
+  // saved page. A NEW page opens in edit mode and keeps the list too — hiding
+  // it there made the whole wiki look empty (live 2026-08-20).
+  const writing = editing && !!page;
+  const showNav = !isMobile && navOpen;
+
+  const nav = (
+    <WikiNav pages={pages} activeSlug={slug} onSearch={() => setSearchOpen(true)} onNew={handleNew} />
+  );
+
+  const tabs: SidePanelTab[] = [
+    { id: 'outline', label: 'Outline', content: <WikiTOC content={page?.content_md || ''} /> },
+    {
+      id: 'info',
+      label: 'Info',
+      hidden: !page,
+      content: page && (
+        <div className="space-y-6 text-[13px]">
+          <section>
+            <h4 className="mb-2 text-xs font-medium text-muted-foreground">Tags</h4>
+            <WikiTagEditor
+              tags={page.tags ?? []}
+              allTags={page.all_tags ?? []}
+              inUse={tagsUsed}
+              disabled={!user || setTags.isPending}
+              onChange={(tags) => setTags.mutate({ slug, tags })}
+            />
+          </section>
+          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2.5">
+            <dt className="text-muted-foreground">Created</dt>
+            <dd>{formatDateTime(page.created_at)}{createdBy ? ` · ${createdBy}` : ''}</dd>
+            <dt className="text-muted-foreground">Updated</dt>
+            <dd>{formatDateTime(page.updated_at)}{updatedBy ? ` · ${updatedBy}` : ''}</dd>
+            {page.parent_slug && (
+              <>
+                <dt className="text-muted-foreground">Parent</dt>
+                <dd><Link to={`/admin/wiki/${page.parent_slug}`} className="text-primary hover:underline">{titleMap.get(page.parent_slug) ?? page.parent_slug}</Link></dd>
+              </>
+            )}
+            <dt className="text-muted-foreground">Length</dt>
+            <dd>{words} words · {minutes} min read</dd>
+            <dt className="text-muted-foreground">Address</dt>
+            <dd className="truncate font-mono text-xs" title={slug}>{slug}</dd>
+          </dl>
+          <Button variant="outline" size="sm" onClick={copyMarkdown}>Copy as Markdown</Button>
+        </div>
+      ),
+    },
+    { id: 'history', label: 'History', hidden: !page, content: <WikiHistoryList slug={slug} currentTitle={page?.title} /> },
+    {
+      id: 'links',
+      label: 'Links',
+      hidden: !page,
+      content: (
+        <div className="space-y-5 text-[13px]">
+          <section>
+            <h4 className="mb-1 px-2 text-xs font-medium text-muted-foreground">Linked from</h4>
+            {backlinks.length === 0 ? (
+              <p className="px-2 text-muted-foreground">No page links here yet.</p>
+            ) : (
+              <ul>
+                {backlinks.map((b) => (
+                  <li key={b.slug}>
+                    <Link to={`/admin/wiki/${b.slug}`} className="block truncate rounded-md px-2 py-1.5 hover:bg-muted">{b.title}</Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+          <section>
+            <h4 className="mb-1 px-2 text-xs font-medium text-muted-foreground">Links to</h4>
+            {outgoing.length === 0 ? (
+              <p className="px-2 text-muted-foreground">This page links to no other page.</p>
+            ) : (
+              <ul>
+                {outgoing.map((s) => (
+                  <li key={s}>
+                    <Link
+                      to={`/admin/wiki/${s}`}
+                      className={cn('block truncate rounded-md px-2 py-1.5 hover:bg-muted', !knownSlugs.has(s) && 'text-destructive')}
+                      title={knownSlugs.has(s) ? undefined : 'Not written yet — opens a new page'}
+                    >
+                      {titleMap.get(s) ?? s}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </div>
+      ),
+    },
+    { id: 'ask', label: 'Ask', hidden: !page || !isWriter, content: <WikiAsk slug={slug} title={page?.title ?? slug} /> },
+  ];
+
+  const iconBtn = 'h-8 w-8 p-0 text-muted-foreground hover:text-foreground';
+
   return (
     <AdminLayout>
       <AdminPageContainer>
+        {/* The top bar: where you are on the left, what you can do on the right. */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-1.5">
+            {!writing && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className={iconBtn}
+                onClick={toggleNav}
+                aria-label={isMobile ? 'Show page list' : navOpen ? 'Hide page list' : 'Show page list'}
+                aria-pressed={isMobile ? mobileNavOpen : navOpen}
+                title="Page list"
+              >
+                <PanelLeft className="h-4 w-4" />
+              </Button>
+            )}
+            <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground">
+              <Link to={`/admin/wiki/${HOME_SLUG}`} className="shrink-0 hover:text-foreground">Wiki</Link>
+              {trail.map((t) => (
+                <span key={t.slug} className="flex min-w-0 items-center gap-1.5">
+                  <span aria-hidden="true">/</span>
+                  <Link to={`/admin/wiki/${t.slug}`} className="truncate hover:text-foreground">{t.title}</Link>
+                </span>
+              ))}
+              {slug !== HOME_SLUG && (
+                <>
+                  <span aria-hidden="true">/</span>
+                  <span className="truncate text-foreground">{page?.title || title || slug}</span>
+                </>
+              )}
+            </nav>
+          </div>
+
+          <div className="flex items-center gap-1">
+            {editing ? (
+              <>
+                <AIMarkdownToolbar value={body} onChange={setBody} context={title || slug} />
+                <Toggle size="sm" pressed={splitPreview} onPressedChange={setSplitPreview} aria-label="Live preview">
+                  <Columns2 className="mr-1.5 h-3.5 w-3.5" /> Preview
+                </Toggle>
+                <Button variant="ghost" size="sm" onClick={handleCancel}>
+                  <X className="mr-1.5 h-3.5 w-3.5" /> Cancel
+                </Button>
+                <Button size="sm" onClick={handleSave} disabled={upsert.isPending || !user}>
+                  <Save className="mr-1.5 h-3.5 w-3.5" />
+                  {upsert.isPending ? 'Saving…' : 'Save'}
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button variant="ghost" size="sm" onClick={() => startEditing()} title="Edit (E, or double-click a paragraph)">Edit</Button>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="outline" size="sm" className="h-8 rounded-full px-3">
+                      <Share className="mr-1.5 h-3.5 w-3.5" /> Share
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem onSelect={copyLink}>Copy link</DropdownMenuItem>
+                    <DropdownMenuItem onSelect={copyMarkdown}>Copy as Markdown</DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+                <span aria-hidden="true" className="mx-1 h-5 w-px bg-border" />
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className={cn(iconBtn, panel.open && 'bg-muted text-foreground')}
+                  onClick={panel.toggle}
+                  aria-label={panel.open ? 'Hide page details' : 'Show page details'}
+                  aria-pressed={panel.open}
+                  title="Outline, info, history, links"
+                >
+                  <PanelRight className="h-4 w-4" />
+                </Button>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="ghost" size="sm" className={iconBtn} aria-label="More actions">
+                      <MoreHorizontal className="h-4 w-4" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem onSelect={handleNew}>New page</DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => setSearchOpen(true)}>Search… <span className="ml-auto pl-4 text-xs text-muted-foreground">⌘K</span></DropdownMenuItem>
+                    {page && <DropdownMenuItem onSelect={() => panel.show('history')}>Version history</DropdownMenuItem>}
+                    <DropdownMenuSeparator />
+                    <ReadingTextSize />
+                    {page && (
+                      <>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem onSelect={handleDelete} className="text-destructive focus:text-destructive">Delete page</DropdownMenuItem>
+                      </>
+                    )}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </>
+            )}
+          </div>
+        </div>
+
         <div
-          // gap-6 mellan kolumnerna gav ~54 px död yta på lg (24 + handtaget +
-          // 24). På desktop ÄR handtaget rännan; gapet behövs bara när layouten
-          // staplar (Magnus 2026-08-29).
-          className="flex flex-col gap-6 lg:flex-row lg:gap-0"
+          className="flex items-start"
           style={{ ['--wiki-sidebar' as string]: `${sidebarWidth}px` }}
         >
-          {/* Sidebar — steps aside while WRITING an existing page: the moment
-              full width is needed is known (edit mode), so no show/hide buttons.
-              A NEW page auto-opens in edit mode — hiding the tree there made the
-              whole wiki look empty (/admin/wiki lands on a not-yet-created
-              HomePage, live 2026-08-20), so new-page editing keeps navigation. */}
-          <aside className={editing && page ? 'hidden' : 'w-full lg:w-[var(--wiki-sidebar)] lg:shrink-0 min-w-0 space-y-3'}>
-            {/* A reading surface, not a dashboard. A full-width filled button
-                is the loudest thing a page can contain, and it was pointed at
-                the rarest action here: most visits read, some edit, few create
-                (Magnus 2026-08-29 — "fokus ska vara på content och läsbarhet").
-                Creation moves to a quiet + beside the title, the Notion/Docs
-                placement; search keeps the weight, because finding is what
-                people actually came to do. */}
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <BookOpen className="h-5 w-5 text-primary shrink-0" />
-                <h1 className="font-serif text-lg font-bold text-foreground truncate">Wiki</h1>
-                <span className="text-xs text-muted-foreground shrink-0">{pages.length}</span>
-              </div>
-              <Button
-                onClick={handleNew}
-                size="sm"
-                variant="ghost"
-                className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
-                title="New page"
-                aria-label="New page"
+          {showNav && (
+            <>
+              <aside className="sticky top-4 max-h-[calc(100vh-6rem)] w-[var(--wiki-sidebar)] shrink-0 overflow-y-auto pr-2">
+                {nav}
+              </aside>
+              {/* The drag handle: 12 px to hit, 1 px to see. Double-click restores the default. */}
+              <div
+                role="separator"
+                aria-orientation="vertical"
+                aria-label="Resize the page list"
+                aria-valuenow={sidebarWidth}
+                aria-valuemin={SIDEBAR_MIN}
+                aria-valuemax={SIDEBAR_MAX}
+                tabIndex={0}
+                onPointerDown={startResize}
+                onDoubleClick={() => nudge(SIDEBAR_DEFAULT - sidebarWidth)}
+                onKeyDown={(e) => {
+                  if (e.key === 'ArrowLeft') { e.preventDefault(); nudge(-16); }
+                  if (e.key === 'ArrowRight') { e.preventDefault(); nudge(16); }
+                }}
+                className="group sticky top-4 flex h-[calc(100vh-6rem)] w-3 shrink-0 cursor-col-resize items-stretch justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                title="Drag to resize · double-click to reset"
               >
-                <Plus className="h-4 w-4" />
-              </Button>
-            </div>
-            <div className="relative">
-              <Search className="absolute left-2 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
-              <Input
-                ref={searchRef}
-                placeholder="Search pages & content…"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="pl-7 pr-12 h-9"
-              />
-              <kbd className="pointer-events-none absolute right-2 top-2 rounded border bg-muted px-1 text-[10px] text-muted-foreground">
-                ⌘K
-              </kbd>
-            </div>
-            <ScrollArea className="h-[calc(100vh-280px)] rounded-md border" fitWidth>
-              {searching2 ? (
-                <div className="p-1">
-                  <p className="px-2 py-1 text-[10px] uppercase tracking-wide text-muted-foreground">
-                    {searching ? 'Searching…' : `${searchHits.length} results`}
-                  </p>
-                  {searchHits.map((h) => {
-                    const idx = h.content_md
-                      ?.toLowerCase()
-                      .indexOf(search.trim().toLowerCase());
-                    const snippet =
-                      idx != null && idx >= 0
-                        ? h.content_md.slice(Math.max(0, idx - 40), idx + 80)
-                        : '';
-                    return (
-                      <Link
-                        key={h.slug}
-                        to={`/admin/wiki/${h.slug}`}
-                        className="block rounded px-2 py-1.5 hover:bg-accent"
-                      >
-                        <div className="truncate text-sm">{h.title}</div>
-                        {snippet && (
-                          <div className="line-clamp-2 text-[11px] text-muted-foreground">
-                            …{snippet}…
-                          </div>
-                        )}
-                      </Link>
-                    );
-                  })}
-                  {!searching && searchHits.length === 0 && (
-                    <p className="px-2 py-6 text-center text-xs text-muted-foreground">
-                      No matches.
-                    </p>
-                  )}
-                </div>
-              ) : (
-                <WikiGroups pages={pages} activeSlug={slug} />
-              )}
-            </ScrollArea>
-          </aside>
-
-          {/* The drag handle. Hidden on small screens (the layout stacks) and in
-              edit mode (the tree is gone), so it never offers a grip on nothing.
-              Double-click restores the default — a reader who drags too far
-              should not have to guess the original number. */}
-          {!(editing && page) && (
-            <div
-              role="separator"
-              aria-orientation="vertical"
-              aria-label="Resize the page list"
-              aria-valuenow={sidebarWidth}
-              aria-valuemin={SIDEBAR_MIN}
-              aria-valuemax={SIDEBAR_MAX}
-              tabIndex={0}
-              onPointerDown={startResize}
-              onDoubleClick={() => nudge(SIDEBAR_DEFAULT - sidebarWidth)}
-              onKeyDown={(e) => {
-                if (e.key === 'ArrowLeft') { e.preventDefault(); nudge(-16); }
-                if (e.key === 'ArrowRight') { e.preventDefault(); nudge(16); }
-              }}
-              // 12 px att träffa, 1 px att se: greppytan får inte kosta läsyta.
-              className="group hidden lg:flex w-3 shrink-0 cursor-col-resize items-stretch justify-center bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              title="Drag to resize · double-click to reset"
-            >
-              <div className="w-px bg-border transition-colors group-hover:bg-primary/50 group-focus-visible:bg-primary/50" />
-            </div>
+                <div className="w-px bg-border/60 transition-colors group-hover:bg-primary/50 group-focus-visible:bg-primary/50" />
+              </div>
+            </>
           )}
 
-          {/* Main */}
-          <main className={editing && page ? 'w-full space-y-4' : 'flex-1 min-w-0 space-y-4'}>
-            {trail.length > 0 && (
-              <nav className="flex items-center gap-1 text-xs text-muted-foreground">
-                {trail.map((t) => (
-                  <span key={t.slug} className="flex items-center gap-1">
-                    <Link to={`/admin/wiki/${t.slug}`} className="hover:text-foreground">
-                      {t.title}
-                    </Link>
-                    <ChevronRight className="h-3 w-3" />
-                  </span>
-                ))}
-                <span className="text-foreground">{page?.title || slug}</span>
-              </nav>
-            )}
+          <main className="min-w-0 flex-1 px-1 sm:px-6">
+            <ReadingColumn as="article" width={writing && splitPreview ? 'full' : 'document'} className="pb-24 pt-8">
+              {editing ? (
+                <Input
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  className="h-auto border-none px-0 text-3xl font-semibold tracking-tight shadow-none focus-visible:ring-0"
+                  placeholder="Page title"
+                  aria-label="Page title"
+                />
+              ) : (
+                // 30 px, as the contact and company pages: at 36 px a Swedish
+                // title broke onto two lines almost always (Magnus 2026-12-13).
+                // When it does wrap, it wraps evenly.
+                <h1 className="text-balance break-words text-3xl font-semibold leading-tight tracking-tight">{page?.title || slug}</h1>
+              )}
 
-            <div className="flex items-start justify-between gap-3 flex-wrap">
-              <div className="min-w-0">
-                {editing ? (
-                  <Input
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                    className="text-2xl font-bold border-none px-0 focus-visible:ring-0 h-auto"
-                    placeholder="Page title"
-                  />
-                ) : (
-                  <h2 className="text-2xl font-bold tracking-tight">{page?.title || slug}</h2>
-                )}
-                <div className="flex items-center gap-2 mt-1 flex-wrap">
-                  <Badge variant="outline" className="font-mono text-[10px]">
-                    {slug}
-                  </Badge>
-                  {page && (
-                    <span className="text-xs text-muted-foreground">
-                      {provenanceOf(page.created_by, (page as any).created_by_agent)
-                        ? `Created by ${provenanceOf(page.created_by, (page as any).created_by_agent)} · `
-                        : ''}
-                      Updated {formatDateTime(page.updated_at)}
-                      {provenanceOf(page.updated_by, (page as any).updated_by_agent)
-                        ? ` by ${provenanceOf(page.updated_by, (page as any).updated_by_agent)}`
-                        : ''}
-                      {' '}· {words} words · {Math.max(1, Math.round(words / 200))} min read
-                    </span>
-                  )}
-                  {!page && !isLoading && <Badge variant="secondary">New page</Badge>}
-                  {dirty && (
-                    <Badge variant="secondary" className="text-[10px]">
-                      Unsaved
-                    </Badge>
-                  )}
-                </div>
-                {page && !editing && (
-                  <div className="mt-2">
-                    <WikiTagEditor
-                      tags={page.tags ?? []}
-                      allTags={page.all_tags ?? []}
-                      inUse={tagsUsed}
-                      disabled={!user || setTags.isPending}
-                      onChange={(tags) => setTags.mutate({ slug, tags })}
+              <p className="mt-3 text-[13px] text-muted-foreground">
+                {page ? (
+                  <>
+                    {updatedBy ?? createdBy ?? 'Unknown'} · Updated {day(page.updated_at)} · {minutes} min read
+                    {dirty && <span className="ml-2 text-foreground">· Unsaved changes</span>}
+                  </>
+                ) : !isLoading ? 'New page — write it and save.' : ' '}
+              </p>
+
+              {editing ? (
+                <div className="mt-10">
+                  <div className={splitPreview ? 'grid gap-10 lg:grid-cols-2' : ''}>
+                    {/* The reading column's width and type: switching modes
+                        leaves the text where it was and shows its markdown. */}
+                    <WikiSourceEditor
+                      ref={editorRef}
+                      value={body}
+                      onChange={setBody}
+                      className={READING_TEXT}
+                      placeholder="Write anything. Mention OtherPage to link to it."
                     />
-                  </div>
-                )}
-              </div>
-              <div className="flex items-center gap-2">
-                {editing ? (
-                  <>
-                    <AIMarkdownToolbar value={body} onChange={setBody} context={title || slug} />
-                    <Toggle
-                      size="sm"
-                      pressed={splitPreview}
-                      onPressedChange={setSplitPreview}
-                      aria-label="Live preview"
-                    >
-                      <Columns2 className="h-3.5 w-3.5 mr-1.5" /> Preview
-                    </Toggle>
-                    <Button variant="ghost" size="sm" onClick={handleCancel}>
-                      <X className="h-3.5 w-3.5 mr-1.5" /> Cancel
-                    </Button>
-                    <Button size="sm" onClick={handleSave} disabled={upsert.isPending || !user}>
-                      <Save className="h-3.5 w-3.5 mr-1.5" />
-                      {upsert.isPending ? 'Saving…' : 'Save'}
-                    </Button>
-                  </>
-                ) : (
-                  <>
-                    {page && <WikiHistorySheet slug={slug!} />}
-                    <Button variant="ghost" size="sm" onClick={copyMarkdown} title="Copy markdown">
-                      <Copy className="h-3.5 w-3.5 mr-1.5" /> Copy MD
-                    </Button>
-
-                    <Button variant="outline" size="sm" onClick={() => setEditing(true)}>
-                      <Edit3 className="h-3.5 w-3.5 mr-1.5" /> Edit
-                    </Button>
-                    {page && (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={handleDelete}
-                        className="text-destructive hover:text-destructive"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </Button>
+                    {splitPreview && (
+                      <div className="border-l pl-10">
+                        <WikiMarkdown content={body} knownSlugs={knownSlugs} titles={titleMap} className={READING_TEXT} />
+                      </div>
                     )}
-                  </>
-                )}
-              </div>
-            </div>
+                  </div>
+                  <p className="mt-16 border-t border-border/60 pt-4 text-xs text-muted-foreground">
+                    <code>[[OtherPage]]</code> or <code>CamelCase</code> links pages — missing ones
+                    turn red and are created on click. <kbd>⌘S</kbd> save · <kbd>Esc</kbd> cancel.
+                  </p>
+                </div>
+              ) : (
+                <>
+                  <div
+                    ref={readRef}
+                    onDoubleClick={(e) => startEditing(e.target as HTMLElement)}
+                    className="mt-10 cursor-text"
+                    title="Double-click to edit (or press E)"
+                  >
+                    {isLoading ? (
+                      <div className="text-sm text-muted-foreground">Loading…</div>
+                    ) : (
+                      <WikiMarkdown
+                        content={page?.content_md || ''}
+                        knownSlugs={knownSlugs}
+                        titles={titleMap}
+                        className={READING_TEXT}
+                      />
+                    )}
+                  </div>
 
-            <Separator />
-
-            {editing ? (
-              <div className="space-y-2">
-                <div className={splitPreview ? 'grid gap-4 lg:grid-cols-2' : ''}>
-                  <Textarea
-                    data-ai-md-target
-                    value={body}
-                    onChange={(e) => setBody(e.target.value)}
-                    className="min-h-[60vh] font-mono text-sm leading-relaxed"
-                    placeholder={`# ${title || slug}\n\nWrite anything. Mention OtherPage to link to it.`}
-                  />
-                  {splitPreview && (
-                    <div className="min-h-[60vh] overflow-auto rounded-md border bg-card p-6">
-                      <WikiMarkdown content={body} knownSlugs={knownSlugs} titles={titleMap} />
+                  {page && (
+                    <div className="mt-16 flex flex-wrap gap-x-5 gap-y-1 border-t border-border/60 pt-4 text-[13px] text-muted-foreground">
+                      {backlinks.length > 0 && (
+                        <button type="button" onClick={() => panel.show('links')} className="flex items-center gap-1.5 hover:text-foreground">
+                          <Link2 className="h-3.5 w-3.5" />
+                          Linked from {backlinks.length} {backlinks.length === 1 ? 'page' : 'pages'}
+                        </button>
+                      )}
+                      <button type="button" onClick={() => panel.show('history')} className="hover:text-foreground">Version history</button>
                     </div>
                   )}
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  <code>[[OtherPage]]</code> or <code>CamelCase</code> links pages — missing ones
-                  turn red and are created on click. <kbd>⌘S</kbd> save · <kbd>Esc</kbd> cancel.
-                </p>
-              </div>
-            ) : (
-              <div className="grid grid-cols-12 gap-6">
-                <div
-                  onDoubleClick={() => setEditing(true)}
-                  className="col-span-12 xl:col-span-9 rounded-md border bg-card p-6 cursor-text"
-                  title="Double-click to edit (or press E)"
-                >
-                  {isLoading ? (
-                    <div className="text-sm text-muted-foreground">Loading…</div>
-                  ) : (
-                    <WikiMarkdown content={page?.content_md || ''} knownSlugs={knownSlugs} titles={titleMap} />
-                  )}
-                </div>
-                <div className="hidden xl:block xl:col-span-3">
-                  <WikiTOC content={page?.content_md || ''} />
-                </div>
-              </div>
-            )}
-
-            {/* Backlinks */}
-            {!editing && backlinks.length > 0 && (
-              <div className="space-y-2">
-                <p className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                  <Link2 className="h-3 w-3" /> Linked from
-                </p>
-                <ul className="flex flex-wrap gap-2">
-                  {backlinks.map((b) => (
-                    <li key={b.slug}>
-                      <Link
-                        to={`/admin/wiki/${b.slug}`}
-                        className="inline-flex items-center rounded-full border px-3 py-1 text-xs hover:bg-accent"
-                      >
-                        {b.title}
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
+                </>
+              )}
+            </ReadingColumn>
           </main>
+
+          {!writing && (
+            <SidePanel
+              label="Page details"
+              tabs={tabs}
+              active={panel.tab}
+              onActiveChange={panel.setTab}
+              open={panel.open}
+              onOpenChange={panel.setOpen}
+            />
+          )}
         </div>
+
+        {/* On a phone the list is a sheet, opened from the top bar. */}
+        {isMobile && (
+          <Sheet open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
+            <SheetContent side="left" className="w-[85vw] max-w-xs overflow-y-auto">
+              <SheetHeader className="sr-only">
+                <SheetTitle>Wiki pages</SheetTitle>
+                <SheetDescription>Search, pinned, recent and every page.</SheetDescription>
+              </SheetHeader>
+              <div className="mt-6">{nav}</div>
+            </SheetContent>
+          </Sheet>
+        )}
+
+        <WikiSearchDialog open={searchOpen} onOpenChange={setSearchOpen} pages={pages} />
       </AdminPageContainer>
+      <UnsavedChangesDialog blocker={blocker} />
     </AdminLayout>
   );
 }
-

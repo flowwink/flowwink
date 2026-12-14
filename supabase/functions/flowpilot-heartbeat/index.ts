@@ -37,6 +37,7 @@ import { partitionByCadence } from "../_shared/pilot/cadence.ts";
 import { ensureFlowPilotSoul } from "../_shared/pilot/ensure-soul.ts";
 import type { TokenUsage } from "../_shared/types.ts";
 import { isDueLocalHour } from '../_shared/locale/local-hour-gate.ts';
+import { automationsForPrompt } from '../_shared/automations/heartbeat-automations.ts';
 
 /**
  * FlowPilot Heartbeat — Autonomous Loop
@@ -56,6 +57,8 @@ const corsHeaders = {
 
 const MAX_ITERATIONS = 12;
 const MAX_WALL_CLOCK_MS = 120_000; // 2 minutes — hard stop to prevent runaway (OpenClaw #3181)
+// Room after the loop for the run's own bookkeeping (state, outcome, trace).
+const LOOP_DEADLINE_MARGIN_MS = 10_000;
 
 // ─── Context loaders (heartbeat-specific) ─────────────────────────────────────
 
@@ -106,18 +109,10 @@ async function loadSiteStats(supabase: any): Promise<string> {
 async function loadLinkedAutomations(supabase: any): Promise<string> {
   const { data } = await supabase
     .from('agent_automations')
-    .select('id, name, skill_name, trigger_type, trigger_config, skill_arguments, enabled, last_triggered_at, next_run_at, run_count, last_error')
+    .select('id, name, skill_name, trigger_type, trigger_config, enabled, last_triggered_at, next_run_at, run_count, last_error')
     .eq('enabled', true)
     .order('created_at', { ascending: false });
-  if (!data?.length) return '\nNo enabled automations.';
-
-  const now = new Date();
-  let out = '\n\nEnabled automations:';
-  for (const a of data) {
-    const due = a.next_run_at && new Date(a.next_run_at) <= now ? ' ⏰ DUE' : '';
-    out += `\n-${due} [${a.id.slice(0, 8)}] "${a.name}" → skill: ${a.skill_name} | runs: ${a.run_count} | last_error: ${a.last_error || 'none'}`;
-  }
-  return out;
+  return automationsForPrompt(data ?? [], Date.now());
 }
 
 // ─── Approval follow-through pre-pass ─────────────────────────────────────────
@@ -625,6 +620,9 @@ serve(async (req) => {
       // "deliberates but never executes" loop.)
       scoringIntent: (objectiveCtx || '').slice(0, 1500),
       enforceCadence: true,
+      // The loop ends the run itself before the hard stop below: a step that
+      // would not fit is not started (deadline.ts). The race stays as the net.
+      deadlineAt: startTime + MAX_WALL_CLOCK_MS - LOOP_DEADLINE_MARGIN_MS,
     });
 
     const timeoutPromise = new Promise<never>((_, reject) =>
@@ -666,6 +664,7 @@ serve(async (req) => {
           skillCategories: dispatchMode ? undefined : skillCategories,
           scoringIntent: (objectiveCtx || '').slice(0, 1500),
           enforceCadence: true,
+          deadlineAt: startTime + MAX_WALL_CLOCK_MS - LOOP_DEADLINE_MARGIN_MS,
         });
         const cpTimeout = new Promise<never>((_, reject) =>
           setTimeout(() => reject(new Error('completion-pass timeout')), wallClockLeft - 5_000));

@@ -5,8 +5,6 @@ import { AdminLayout } from '@/components/admin/AdminLayout';
 import { AdminPageContainer } from '@/components/admin/AdminPageContainer';
 import { AdminPageHeader } from '@/components/admin/AdminPageHeader';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { useWorkspace } from '@/hooks/useWorkspace';
-import { activeItem } from '@/lib/workspaces';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -43,57 +41,11 @@ import { FilingsTab } from '@/components/admin/accounting/FilingsTab';
 import { FiscalYearProvider } from '@/components/admin/accounting/FiscalYearContext';
 import { FiscalYearSelector } from '@/components/admin/accounting/FiscalYearSelector';
 import { NewJournalEntryDialog } from '@/components/admin/accounting/NewJournalEntryDialog';
+import { ACCOUNTING_MORE, ACCOUNTING_PRIMARY, type AccountingTabId } from '@/lib/page-views';
 
-type TabId =
-  | 'overview'
-  | 'journal' | 'ledger' | 'pnl' | 'balance'
-  | 'vat' | 'momsdekl' | 'tax'
-  | 'opening' | 'analytic' | 'close' | 'filings' | 'yearend' | 'audit' | 'voucher' | 'budgets' | 'cashflow' | 'consolidation'
-  | 'pending' | 'events_to_book' | 'templates' | 'export' | 'settings';
-
-const PRIMARY: { id: TabId; label: string }[] = [
-  { id: 'overview', label: 'Overview' },
-  { id: 'journal', label: 'Journal' },
-  { id: 'ledger', label: 'General Ledger' },
-  { id: 'pnl', label: 'Profit & Loss' },
-  { id: 'balance', label: 'Balance Sheet' },
-  { id: 'vat', label: 'VAT' },
-  { id: 'momsdekl', label: 'VAT Declaration' },
-  { id: 'tax', label: 'Tax' },
-];
-
-const MORE: { group: string; items: { id: TabId; label: string }[] }[] = [
-  {
-    group: 'Books',
-    items: [
-      { id: 'opening', label: 'Opening Balances' },
-      { id: 'analytic', label: 'Analytic' },
-      { id: 'budgets', label: 'Budgets' },
-      { id: 'cashflow', label: 'Cash flow' },
-      { id: 'consolidation', label: 'Consolidation' },
-    ],
-  },
-  {
-    group: 'Compliance',
-    items: [
-      { id: 'close', label: 'Month close' },
-      { id: 'filings', label: 'Filings' },
-      { id: 'yearend', label: 'Year-End' },
-      { id: 'audit', label: 'Audit Trail' },
-      { id: 'voucher', label: 'Voucher Integrity' },
-    ],
-  },
-  {
-    group: 'Operations',
-    items: [
-      { id: 'pending', label: 'Approvals' },
-      { id: 'events_to_book', label: 'Events to book' },
-      { id: 'templates', label: 'Templates' },
-      { id: 'export', label: 'Export' },
-      { id: 'settings', label: 'Settings' },
-    ],
-  },
-];
+type TabId = AccountingTabId;
+const PRIMARY = ACCOUNTING_PRIMARY;
+const MORE = ACCOUNTING_MORE;
 
 const ALL_IDS = new Set<TabId>([
   ...PRIMARY.map((t) => t.id),
@@ -130,10 +82,8 @@ function TabView({ tab, onNavigate }: { tab: TabId; onNavigate: (id: string) => 
 }
 
 /**
- * Accounting is a workspace (src/lib/workspaces.ts): its menu is the panel on
- * the left, and every view has its own address (?tab=). The tab row below is
- * only the fallback for a session with no panel (accounting switched off for
- * the panel's module check while an admin still opens the page).
+ * Every view has its own address (?tab=): the main views as tabs, the rest
+ * under More.
  */
 export default function AccountingPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -146,7 +96,6 @@ export default function AccountingPage() {
   };
   const go = (id: string) => ALL_IDS.has(id as TabId) && setTab(id as TabId);
   const [showCreate, setShowCreate] = useState(false);
-  const workspace = useWorkspace();
 
   useOpenOnQueryParam('new', '1', () => setShowCreate(true));
 
@@ -154,20 +103,18 @@ export default function AccountingPage() {
   const activeMore = !inPrimary
     ? MORE.flatMap((g) => g.items).find((i) => i.id === tab)
     : null;
-  const current = workspace ? activeItem(workspace.def, '/admin/accounting', `?tab=${tab}`) : null;
 
   return (
     <AdminLayout>
       <AdminPageContainer>
         <FiscalYearProvider>
         <AdminPageHeader
-          title={current?.label ?? 'Accounting'}
-          description={current ? undefined : 'Double-entry bookkeeping, ledgers and financial reports'}
+          title="Accounting"
+          description="Double-entry bookkeeping, ledgers and financial reports"
         >
           <FiscalYearSelector />
         </AdminPageHeader>
 
-          {!workspace && (
             <div className="flex items-center gap-2 flex-wrap mb-4">
               <Tabs value={tab} onValueChange={go}>
                 <TabsList>
@@ -208,7 +155,6 @@ export default function AccountingPage() {
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
-          )}
 
           <TabView tab={tab} onNavigate={go} />
         </FiscalYearProvider>

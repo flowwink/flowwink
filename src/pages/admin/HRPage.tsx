@@ -3,6 +3,7 @@ import { AdminPageContainer } from "@/components/admin/AdminPageContainer";
 import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
 import { Card, CardContent } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { HR_VIEWS } from "@/lib/page-views";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useEmployees, useLeaveRequests } from "@/hooks/useEmployees";
 import { EmployeeList } from "@/components/admin/hr/EmployeeList";
@@ -25,8 +26,6 @@ import { Users, CalendarOff, AlertTriangle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useOpenOnQueryParam } from "@/hooks/useOpenOnQueryParam";
-import { useWorkspace } from "@/hooks/useWorkspace";
-import { activeItem } from "@/lib/workspaces";
 
 export default function HRPage() {
   const { data: employees, isLoading: empLoading } = useEmployees();
@@ -34,8 +33,7 @@ export default function HRPage() {
   const [newEmployeeOpen, setNewEmployeeOpen] = useState(false);
   // ?tab=leave from the dashboard's "Out today" tile — the Tabs used to
   // ignore it (defaultValue only) and every HR link landed on Employees.
-  // HR is a workspace (src/lib/workspaces.ts): every view has its address, and
-  // the menu is the panel on the left. The guide (hr_process_guide) is one
+  // Every view has its address (?tab=). The guide (hr_process_guide) is one
   // entry, not a gate: without ?tab= the page opens on it only while the
   // company has no employees yet — a founder starting out is led through it —
   // and on Employees after that. Anyone can open it again under "Start here".
@@ -56,8 +54,6 @@ export default function HRPage() {
     params.set('tab', landing);
     setSearchParams(params, { replace: true });
   }, [urlTab, empLoading, landing, searchParams, setSearchParams]);
-  const workspace = useWorkspace();
-  const current = workspace ? activeItem(workspace.def, '/admin/hr', `?tab=${tab}`) : null;
   useOpenOnQueryParam('new', '1', () => setNewEmployeeOpen(true));
 
   const activeCount = employees?.filter((e) => e.status === "active").length || 0;
@@ -67,11 +63,11 @@ export default function HRPage() {
   return (
     <AdminLayout>
       <AdminPageContainer>
-        <AdminPageHeader title={current?.label ?? "HR & Employees"}>
+        <AdminPageHeader title="HR & Employees">
           <NewEmployeeDialog open={newEmployeeOpen} onOpenChange={setNewEmployeeOpen} />
         </AdminPageHeader>
 
-        {(!workspace || tab === 'employees') && (
+        {tab === 'employees' && (
         <div className="grid gap-4 sm:grid-cols-3">
           <Card>
             <CardContent className="flex items-center gap-3 pt-6">
@@ -104,25 +100,14 @@ export default function HRPage() {
         )}
 
         <Tabs value={tab} onValueChange={setTab}>
-          {/* Fifteen tabs: they wrap instead of running off the page. Only
-              without the workspace panel, which is the menu otherwise. */}
-          {!workspace && <TabsList className="h-auto flex-wrap justify-start">
-            <TabsTrigger value="guide">Start here</TabsTrigger>
-            <TabsTrigger value="employees">Employees</TabsTrigger>
-            <TabsTrigger value="leave">Leave Requests{pendingLeave > 0 && ` (${pendingLeave})`}</TabsTrigger>
-            <TabsTrigger value="allocations">Allocations</TabsTrigger>
-            <TabsTrigger value="balances">Balances</TabsTrigger>
-            <TabsTrigger value="payroll">Payroll</TabsTrigger>
-            <TabsTrigger value="orgchart">Org Chart</TabsTrigger>
-            <TabsTrigger value="performance">Performance</TabsTrigger>
-            <TabsTrigger value="attendance">Attendance</TabsTrigger>
-            <TabsTrigger value="skills">Skills & Certs</TabsTrigger>
-            <TabsTrigger value="contracts">Contracts</TabsTrigger>
-            <TabsTrigger value="compensation">Compensation</TabsTrigger>
-            <TabsTrigger value="training">Training</TabsTrigger>
-            <TabsTrigger value="disciplinary">Disciplinary</TabsTrigger>
-            <TabsTrigger value="shifts">Shifts</TabsTrigger>
-          </TabsList>}
+          {/* Fifteen tabs: they wrap instead of running off the page. */}
+          <TabsList className="h-auto flex-wrap justify-start">
+            {HR_VIEWS.map((v) => (
+              <TabsTrigger key={v.id} value={v.id}>
+                {v.label}{v.id === 'leave' && pendingLeave > 0 && ` (${pendingLeave})`}
+              </TabsTrigger>
+            ))}
+          </TabsList>
           <TabsContent value="guide">
             <HrGuide onOpenTab={setTab} onNewEmployee={() => setNewEmployeeOpen(true)} />
           </TabsContent>

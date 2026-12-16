@@ -1,14 +1,17 @@
 /**
  * One quote — /admin/quotes/:id.
  *
- * On the admin-surface rule (docs/contributing/admin-surfaces.md, 2026-12-13):
- * the middle is what the customer reads — the title, ONE line (number, to
- * whom, where it stands, valid until, total), the introduction, the lines,
- * totals, the recurring value, valid until and the terms — with Save changes
- * under them. Prepayment and internal notes, attachments, revisions and Ask
- * are tabs of the side panel. Top right is the next step (Send to Customer on
- * a draft, Send Reminder once it is out, the follow-through once accepted),
- * then Share, the panel and ··· (approval, the status steps; delete last).
+ * On the contact's pattern (docs/contributing/admin-surfaces.md, "Two panels
+ * on a record", 2026-12-14): the middle is what the customer reads — the
+ * title, ONE line (number, to whom, where it stands, valid until, total), the
+ * introduction, the lines, totals, the recurring value, valid until and the
+ * terms — with Save changes under them. The Activity panel (open by default)
+ * is what happened: the timeline (sent, opened, accepted …), the revisions and
+ * what the agents changed. The side panel (closed) is what we keep beside it:
+ * prepayment and internal notes, files, and Ask. Top right is the next step
+ * (Send to Customer on a draft, Send Reminder once it is out, the
+ * follow-through once accepted), Share and the two panels; the quote's number
+ * in the breadcrumb is its menu (approval, the status steps; delete last).
  * It replaces the sheet over the list; every action of the sheet is here, and
  * the nightly staff path still writes #quote-title, #quote-intro, the lines and
  * #quote-terms, then presses Save changes and Send to Customer.
@@ -23,10 +26,13 @@ import { Skeleton } from '@/components/ui/skeleton';
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { Trash2, Plus, MoreHorizontal, PanelRight, Share, Repeat } from 'lucide-react';
+import { Activity, Trash2, Plus, PanelRight, Share, Repeat } from 'lucide-react';
 import { AdminLayout } from '@/components/admin/AdminLayout';
 import { TitleField } from '@/components/admin/TitleField';
-import { SidePanel, type SidePanelTab } from '@/components/admin/side-panel/SidePanel';
+import { SidePanel, type SidePanelSection } from '@/components/admin/side-panel/SidePanel';
+import { RecordTitleMenu } from '@/components/admin/side-panel/RecordTitleMenu';
+import { AgentWorkList } from '@/components/admin/crm/RecordAgentWork';
+import { QuoteTimeline } from '@/components/admin/quotes/QuoteTimeline';
 import { ReadingColumn } from '@/components/admin/side-panel/ReadingColumn';
 import { AskTab } from '@/components/admin/side-panel/AskTab';
 import { useSidePanelState } from '@/hooks/useSidePanelState';
@@ -38,10 +44,12 @@ import {
 } from '@/components/ui/select';
 import { computeInvoiceTotals, type InvoiceLineItem } from '@/hooks/useInvoices';
 import { useProducts } from '@/hooks/useProducts';
+import { useVariantChoices } from '@/hooks/useProductVariants';
+import { pricePeriod } from '@/lib/price-period';
 import { computeRecurringRollup, deriveContractBilling } from '@/lib/recurring-value';
 import {
   useQuote, useQuoteItems, useUpdateQuote, useDeleteQuote, useConvertQuoteToInvoice,
-  getQuoteCustomerName, getQuoteCustomerEmail, getQuoteCompanyName,
+  getQuoteCustomerName, getQuoteCustomerEmail, getQuoteCompanyName, getQuoteCounterparty,
   type QuoteStatus,
 } from '@/hooks/useQuotes';
 import { decideQuoteSave, resolveQuoteLines } from '@/lib/quote-lines';
@@ -53,6 +61,9 @@ import { QuoteAttachmentsPanel } from '@/components/admin/quotes/QuoteAttachment
 import { QuoteRevisionsPanel } from '@/components/admin/quotes/QuoteRevisionsPanel';
 import { toast } from 'sonner';
 import { liveFormat } from '@/lib/live-format';
+
+/** Two panels beside the quote only on a window this wide; below, one at a time. */
+const BOTH_FIT = 1600;
 
 type QuoteUpdate = Parameters<ReturnType<typeof useUpdateQuote>['mutate']>[0];
 
@@ -83,7 +94,15 @@ export default function QuoteDetailPage() {
   const { id: quoteId } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { isWriter } = useAuth();
-  const panel = useSidePanelState('quote', 'details');
+  // Activity (what happened) open by default, details (what we keep beside
+  // it) closed — the details keep the old 'quote' key, so a choice holds.
+  const panel = useSidePanelState('quote-activity', 'timeline', true);
+  const detailsPanel = useSidePanelState('quote', 'details');
+  // Both remembered open, then the window shrank: keep the Activity panel.
+  useEffect(() => {
+    if (panel.open && detailsPanel.open && window.innerWidth < BOTH_FIT) detailsPanel.setOpen(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   // The page is Invoicing's (its nav item); the revision history is the Quotes
   // module's own table, so its tab asks whether that module is on.
   const quotesOn = useIsModuleEnabled('quotes');
@@ -123,6 +142,7 @@ export default function QuoteDetailPage() {
   const [defaultTerm, setDefaultTerm] = useState('');
 
   const { data: products = [] } = useProducts();
+  const { data: variantChoices } = useVariantChoices();
 
   const resolvedLines = useMemo(
     () => resolveQuoteLines({
@@ -241,9 +261,10 @@ export default function QuoteDetailPage() {
   };
 
   const updateLineItem = (index: number, field: keyof InvoiceLineItem, value: string | number) => {
-    setLineItems(prev => prev.map((item, i) =>
-      i === index ? { ...item, [field]: value } : item
-    ));
+    // A price typed here is the person's: no price list replaces it at Save.
+    setLineItems((prev) => prev.map((item, i) => (i === index
+      ? { ...item, [field]: value, ...(field === 'unit_price_cents' ? { unit_price_locked: true } : {}) }
+      : item)));
   };
 
   const addLineItem = () => {
@@ -253,15 +274,19 @@ export default function QuoteDetailPage() {
 
   // Product-driven: picking a product carries its dimension into the line —
   // recurring products inherit their cadence, one-time products stay one-time.
-  const addFromProduct = (productId: string) => {
+  // A product with variants is offered as its variants (`product:variant`).
+  const addFromProduct = (choice: string) => {
+    const [productId, variantId] = choice.split(':');
     const p = products.find((x) => x.id === productId);
     if (!p) return;
+    const variant = variantId ? variantChoices?.get(p.id)?.find((v) => v.id === variantId) : undefined;
     const recurrence = p.type === 'recurring' ? (p.billing_interval ?? 'month') : 'one_time';
     setLineItems((prev) => [...prev, {
-      description: p.name,
+      description: variant ? `${p.name} – ${variant.label}` : p.name,
       qty: 1,
-      unit_price_cents: p.price_cents,
+      unit_price_cents: p.price_cents + (variant?.priceDeltaCents ?? 0),
       product_id: p.id,
+      ...(variant ? { variant_id: variant.id, variant_price_delta_cents: variant.priceDeltaCents } : {}),
       recurrence,
       ...(p.default_term_months ? { term_months: p.default_term_months } : {}),
     }]);
@@ -269,6 +294,26 @@ export default function QuoteDetailPage() {
     if (p.type === 'recurring' && p.default_term_months && defaultTerm.trim() === '') {
       setDefaultTerm(String(p.default_term_months));
     }
+  };
+
+  // A line that came from a deal, or was made before its product had variants.
+  const chooseVariant = (index: number, variantId: string) => {
+    setLineItems((prev) => prev.map((item, i) => {
+      const p = i === index ? products.find((x) => x.id === item.product_id) : undefined;
+      const choices = (p && variantChoices?.get(p.id)) || [];
+      const next = choices.find((v) => v.id === variantId);
+      if (!p || !next) return item;
+      const before = choices.find((v) => v.id === item.variant_id);
+      const named = before ? `${p.name} – ${before.label}` : p.name;
+      return {
+        ...item,
+        variant_id: next.id,
+        variant_price_delta_cents: next.priceDeltaCents,
+        // Words and a price the person wrote stay.
+        ...(item.description.trim() === named || !item.description.trim() ? { description: `${p.name} – ${next.label}` } : {}),
+        ...(item.unit_price_locked ? {} : { unit_price_cents: item.unit_price_cents - (item.variant_price_delta_cents ?? 0) + next.priceDeltaCents }),
+      };
+    }));
   };
 
   const removeLineItem = (index: number) => {
@@ -302,6 +347,7 @@ export default function QuoteDetailPage() {
   const customerName = getQuoteCustomerName(quote);
   const customerEmail = getQuoteCustomerEmail(quote);
   const companyName = getQuoteCompanyName(quote);
+  const counterparty = getQuoteCounterparty(quote);
   const actions = STATUS_ACTIONS[quote.status] || [];
   const token = (quote as unknown as { accept_token?: string | null }).accept_token || null;
   const status = quote.status as string;
@@ -327,10 +373,56 @@ export default function QuoteDetailPage() {
           : <Button variant="ghost" size="sm" onClick={handleConvert} disabled={convertToInvoice.isPending}>Create Invoice</Button>)
         : null;
 
-  const tabs: SidePanelTab[] = [
+  // Opening one panel closes the other unless the window holds both beside
+  // the quote (BOTH_FIT); a sheet on a phone is one at a time anyway.
+  const togglePanel = (which: 'activity' | 'details') => {
+    const [mine, other] = which === 'activity' ? [panel, detailsPanel] : [detailsPanel, panel];
+    if (!mine.open && other.open && window.innerWidth < BOTH_FIT) other.setOpen(false);
+    mine.toggle();
+  };
+  const copyLink = () => {
+    void navigator.clipboard.writeText(window.location.href).then(() => toast.success('Link copied'));
+  };
+
+  /*
+   * The Activity panel: what happened with the quote — its timeline, the
+   * revisions sent, what the agents changed. Open by default on a wide screen.
+   */
+  const sections: SidePanelSection[] = [
+    {
+      id: 'timeline',
+      label: 'Timeline',
+      content: <QuoteTimeline quote={quote} />,
+    },
+    {
+      id: 'revisions',
+      label: 'Revisions',
+      hidden: !quotesOn,
+      content: (
+        <QuoteRevisionsPanel
+          quoteId={quote.id}
+          currency={quote.currency}
+          currentSnapshot={{ line_items: lineItems, tax_rate: taxRate, notes, valid_until: validUntil, ...totals }}
+          currentTotalCents={totals.total_cents}
+          isSent={quote.status === 'sent'}
+        />
+      ),
+    },
+    {
+      // What FlowPilot and the connected agents changed on the quote.
+      id: 'agents',
+      label: 'Agents',
+      content: <AgentWorkList scope={{ quoteId: quote.id }} empty="No agent has changed anything on this quote yet." />,
+    },
+  ];
+
+  /*
+   * The side panel: what we keep beside the quote, closed until asked for.
+   */
+  const detailSections: SidePanelSection[] = [
     {
       id: 'details',
-      label: 'Details',
+      label: 'Prepayment and notes',
       content: (
         <div className="space-y-6 px-1">
           <div className="space-y-2">
@@ -368,46 +460,60 @@ export default function QuoteDetailPage() {
       label: 'Files',
       content: <QuoteAttachmentsPanel quoteId={quote.id} />,
     },
-    {
-      id: 'revisions',
-      label: 'Revisions',
-      hidden: !quotesOn,
-      content: (
-        <QuoteRevisionsPanel
-          quoteId={quote.id}
-          currency={quote.currency}
-          currentSnapshot={{ line_items: lineItems, tax_rate: taxRate, notes, valid_until: validUntil, ...totals }}
-          currentTotalCents={totals.total_cents}
-          isSent={quote.status === 'sent'}
-        />
-      ),
-    },
-    {
-      id: 'ask',
-      label: 'Ask',
-      hidden: !isWriter,
-      content: (
-        <AskTab
-          subject={`quote ${quote.quote_number} to ${customerName} (quote id ${quote.id})`}
-          intro="Ask FlowPilot about this quote. Your question opens in FlowChat, where it reads the quote, the customer and the deal."
-          suggestions={[
-            'Is this price in line with what we usually quote?',
-            'Draft a short follow-up to the customer',
-            'What would the agreement look like?',
-          ]}
-        />
-      ),
-    },
   ];
+
+  // Ask is a conversation, not a part of the record: the button in the
+  // panel's head turns the panel into it, and back.
+  const ask = isWriter ? (
+    <AskTab
+      subject={`quote ${quote.quote_number} to ${customerName} (quote id ${quote.id})`}
+      intro="Ask FlowPilot about this quote. Your question opens in FlowChat, where it reads the quote, the customer and the deal."
+      suggestions={[
+        'Is this price in line with what we usually quote?',
+        'Draft a short follow-up to the customer',
+        'What would the agreement look like?',
+      ]}
+    />
+  ) : undefined;
 
   return (
     <AdminLayout>
-      {/* The top bar: where you are on the left, what you can do on the right. */}
+      {/* The top bar: the quote and its menu on the left, the next step,
+          Share and the two panels on the right. */}
       <div className="mb-6 flex flex-wrap items-center justify-between gap-2">
-        <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground">
+        <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1 text-[13px] text-muted-foreground">
           <Link to="/admin/quotes" className="shrink-0 hover:text-foreground">Quotes</Link>
           <span aria-hidden="true">/</span>
-          <span className="truncate font-mono text-foreground">{quote.quote_number}</span>
+          <RecordTitleMenu name={quote.quote_number} label={`${quote.quote_number} — actions`}>
+            {quote.status === 'draft' && (
+              <DropdownMenuItem onSelect={() => requestApproval.mutate(quote)} disabled={requestApproval.isPending}>
+                Request approval
+              </DropdownMenuItem>
+            )}
+            {/* The follow-through the top bar does not carry. An accepted quote
+                is exactly the moment an agreement gets drafted. */}
+            {canInvoice && contractFirst && (
+              <DropdownMenuItem onSelect={handleConvert} disabled={convertToInvoice.isPending}>Create invoice</DropdownMenuItem>
+            )}
+            {quote.status === 'accepted' && !contractFirst && canInvoice && (
+              <DropdownMenuItem onSelect={() => setContractOpen(true)}>Draft contract</DropdownMenuItem>
+            )}
+            {actions.map((action) => (
+              <DropdownMenuItem
+                key={action.next}
+                className={action.destructive ? 'text-destructive focus:text-destructive' : undefined}
+                onSelect={() => handleStatusChange(action.next)}
+                disabled={updateQuote.isPending}
+              >
+                {action.label}
+              </DropdownMenuItem>
+            ))}
+            <DropdownMenuItem onSelect={copyLink}>Copy link</DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={handleDelete}>
+              Delete quote
+            </DropdownMenuItem>
+          </RecordTitleMenu>
         </nav>
         <div className="flex items-center gap-1">
           {primary}
@@ -443,49 +549,24 @@ export default function QuoteDetailPage() {
             variant="ghost"
             size="sm"
             className={cn(iconBtn, panel.open && 'bg-muted text-foreground')}
-            onClick={panel.toggle}
-            aria-label={panel.open ? 'Hide quote details' : 'Show quote details'}
+            onClick={() => togglePanel('activity')}
+            aria-label={panel.open ? 'Hide activity' : 'Show activity'}
             aria-pressed={panel.open}
-            title="Prepayment, notes, files, revisions"
+            title="Activity — timeline, revisions, agents"
+          >
+            <Activity className="h-4 w-4" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            className={cn(iconBtn, detailsPanel.open && 'bg-muted text-foreground')}
+            onClick={() => togglePanel('details')}
+            aria-label={detailsPanel.open ? 'Hide quote details' : 'Show quote details'}
+            aria-pressed={detailsPanel.open}
+            title="Details — prepayment, notes, files, Ask"
           >
             <PanelRight className="h-4 w-4" />
           </Button>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="sm" className={iconBtn} aria-label="More actions">
-                <MoreHorizontal className="h-4 w-4" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              {quote.status === 'draft' && (
-                <DropdownMenuItem onSelect={() => requestApproval.mutate(quote)} disabled={requestApproval.isPending}>
-                  Request approval
-                </DropdownMenuItem>
-              )}
-              {/* The follow-through the top bar does not carry. An accepted quote
-                  is exactly the moment an agreement gets drafted. */}
-              {canInvoice && contractFirst && (
-                <DropdownMenuItem onSelect={handleConvert} disabled={convertToInvoice.isPending}>Create invoice</DropdownMenuItem>
-              )}
-              {quote.status === 'accepted' && !contractFirst && canInvoice && (
-                <DropdownMenuItem onSelect={() => setContractOpen(true)}>Draft contract</DropdownMenuItem>
-              )}
-              {actions.map((action) => (
-                <DropdownMenuItem
-                  key={action.next}
-                  className={action.destructive ? 'text-destructive focus:text-destructive' : undefined}
-                  onSelect={() => handleStatusChange(action.next)}
-                  disabled={updateQuote.isPending}
-                >
-                  {action.label}
-                </DropdownMenuItem>
-              ))}
-              <DropdownMenuSeparator />
-              <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={handleDelete}>
-                Delete quote
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
         </div>
       </div>
 
@@ -639,6 +720,18 @@ export default function QuoteDetailPage() {
                       <SelectItem value="year">/ year</SelectItem>
                     </SelectContent>
                   </Select>
+                  {!!item.product_id && !!variantChoices?.get(item.product_id)?.length && (
+                    <Select value={item.variant_id ?? ''} onValueChange={(v) => chooseVariant(i, v)} disabled={!linesEditable}>
+                      <SelectTrigger className="w-[200px]" aria-label="Variant">
+                        <SelectValue placeholder="Choose variant…" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {variantChoices.get(item.product_id)!.map((v) => (
+                          <SelectItem key={v.id} value={v.id}>{v.label}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )}
                   <Button variant="ghost" size="icon" className="ml-auto" onClick={() => removeLineItem(i)} disabled={!linesEditable} aria-label="Remove line">
                     <Trash2 className="h-4 w-4" />
                   </Button>
@@ -654,14 +747,16 @@ export default function QuoteDetailPage() {
                       <SelectValue placeholder="Add from product…" />
                     </SelectTrigger>
                     <SelectContent>
-                      {products.filter((p) => p.is_active).map((p) => (
-                        <SelectItem key={p.id} value={p.id}>
-                          {p.name}
-                          {p.type === 'recurring'
-                            ? ` · ${formatCurrency(p.price_cents, p.currency)}/${p.billing_interval === 'year' ? 'yr' : 'mo'}`
-                            : ` · ${formatCurrency(p.price_cents, p.currency)}`}
-                        </SelectItem>
-                      ))}
+                      {products.filter((p) => p.is_active).flatMap((p) => {
+                        const variants = variantChoices?.get(p.id) ?? [];
+                        const per = { month: '/mo', year: '/yr' }[pricePeriod(p) as string] ?? '';
+                        return (variants.length ? variants : [null]).map((v) => (
+                          <SelectItem key={v?.id ?? p.id} value={v ? `${p.id}:${v.id}` : p.id}>
+                            {v ? `${p.name} – ${v.label}` : p.name}
+                            {` · ${formatCurrency(p.price_cents + (v?.priceDeltaCents ?? 0), p.currency)}${per}`}
+                          </SelectItem>
+                        ));
+                      })}
                     </SelectContent>
                   </Select>
                 )}
@@ -777,12 +872,23 @@ export default function QuoteDetailPage() {
         </main>
 
         <SidePanel
-          label="Quote details"
-          tabs={tabs}
+          label="Quote activity"
+          title="Activity"
+          sections={sections}
           active={panel.tab}
           onActiveChange={panel.setTab}
           open={panel.open}
           onOpenChange={panel.setOpen}
+        />
+        <SidePanel
+          label="Quote details"
+          title="Details"
+          sections={detailSections}
+          ask={ask}
+          active={detailsPanel.tab}
+          onActiveChange={detailsPanel.setTab}
+          open={detailsPanel.open}
+          onOpenChange={detailsPanel.setOpen}
         />
       </div>
 
@@ -790,8 +896,8 @@ export default function QuoteDetailPage() {
         open={contractOpen}
         onOpenChange={setContractOpen}
         prefill={{
-          counterparty_name: quote.leads?.name || '',
-          counterparty_email: quote.leads?.email || '',
+          counterparty_name: counterparty.name,
+          counterparty_email: counterparty.email,
           // A recurring quote's agreement is worth its TCV, not one period's
           // total — the dimension travels instead of being re-invented. Falls
           // back to the plain total when nothing recurs or no term is set.
@@ -800,6 +906,7 @@ export default function QuoteDetailPage() {
           // The link, not just the label. The title has always mentioned the
           // quote; nothing could query on it.
           quote_id: quote.id,
+          currency: quote.currency,
           // What the agreement bills, inherited from the recurring lines —
           // null for a pure one-time quote (nothing to bill recurringly).
           billing: deriveContractBilling(lineItems),

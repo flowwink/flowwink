@@ -4770,6 +4770,7 @@ export type Database = {
       }
       contract_templates: {
         Row: {
+          attached_template_ids: string[]
           body_markdown: string
           contract_type: Database["public"]["Enums"]["contract_type"]
           created_at: string
@@ -4788,6 +4789,7 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          attached_template_ids?: string[]
           body_markdown: string
           contract_type?: Database["public"]["Enums"]["contract_type"]
           created_at?: string
@@ -4806,6 +4808,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          attached_template_ids?: string[]
           body_markdown?: string
           contract_type?: Database["public"]["Enums"]["contract_type"]
           created_at?: string
@@ -15216,6 +15219,7 @@ export type Database = {
           unit: string | null
           unit_price_cents: number
           updated_at: string
+          variant_id: string | null
         }
         Insert: {
           created_at?: string
@@ -15235,6 +15239,7 @@ export type Database = {
           unit?: string | null
           unit_price_cents?: number
           updated_at?: string
+          variant_id?: string | null
         }
         Update: {
           created_at?: string
@@ -15254,6 +15259,7 @@ export type Database = {
           unit?: string | null
           unit_price_cents?: number
           updated_at?: string
+          variant_id?: string | null
         }
         Relationships: [
           {
@@ -18742,6 +18748,7 @@ export type Database = {
           commitment_months: number | null
           commitment_start: string | null
           contract_id: string | null
+          contract_line: number
           created_at: string
           currency: string
           current_period_end: string | null
@@ -18772,6 +18779,7 @@ export type Database = {
           unit_amount_cents: number
           updated_at: string
           user_id: string | null
+          variant_id: string | null
         }
         Insert: {
           at_risk?: boolean
@@ -18787,6 +18795,7 @@ export type Database = {
           commitment_months?: number | null
           commitment_start?: string | null
           contract_id?: string | null
+          contract_line?: number
           created_at?: string
           currency?: string
           current_period_end?: string | null
@@ -18817,6 +18826,7 @@ export type Database = {
           unit_amount_cents?: number
           updated_at?: string
           user_id?: string | null
+          variant_id?: string | null
         }
         Update: {
           at_risk?: boolean
@@ -18832,6 +18842,7 @@ export type Database = {
           commitment_months?: number | null
           commitment_start?: string | null
           contract_id?: string | null
+          contract_line?: number
           created_at?: string
           currency?: string
           current_period_end?: string | null
@@ -18862,6 +18873,7 @@ export type Database = {
           unit_amount_cents?: number
           updated_at?: string
           user_id?: string | null
+          variant_id?: string | null
         }
         Relationships: [
           {
@@ -23706,6 +23718,7 @@ export type Database = {
           currency: string
           end_date: string
           id: string
+          language: string
           signed_at: string
           start_date: string
           status: Database["public"]["Enums"]["contract_status"]
@@ -24345,12 +24358,14 @@ export type Database = {
       manage_contract_template: {
         Args: {
           p_action: string
+          p_attached_templates?: string[]
           p_body_markdown?: string
           p_contract_type?: string
           p_currency?: string
           p_description?: string
           p_is_active?: boolean
           p_is_default?: boolean
+          p_is_public?: boolean
           p_language?: string
           p_name?: string
           p_renewal_notice_days?: number

@@ -66,16 +66,29 @@ category: general
   (`sections={…}`), stacked under each other, each with its name and a
   count, folded by a click and remembered per device. This is Claude's
   activity panel: it says what each part is and shows them all at once
-  (Magnus 2026-12-13, first on the contact). Order: the parts you WORK
-  in (tasks, deals, process), then what the page knows (details), then the
-  drill-downs, folded from the start (`collapsed: true`: emails, visits).
-- **What goes where on a record.** The middle is the story: the title, one
-  line, the summary ("where we stand") and the conversation with its
-  timeline. Everything a person glances at or acts on beside it (tasks,
-  deals, the process, details) is a section of the panel. A component built
-  for the middle gets a panel form (`CrmTasksCard bare`,
-  `DealSection variant="panel"`): no card of its own (the panel is the
-  frame), one thing per line, fields stacked to fit 320 px.
+  (Magnus 2026-12-13, first on the contact). Order: what is ahead (tasks),
+  what happened (the log), then the drill-downs, folded from the start
+  (`collapsed: true`: emails, visits).
+- **What goes where on a record (2026-12-14).** The middle is the RECORD:
+  the title, one line, the summary ("where we stand"), then its parts —
+  on a contact the deals, the process and the details, last. The panel is
+  the ACTIVITY: what happens with the record over time — tasks, the log
+  (Note · Call · Email · Meeting and the timeline), emails, visits. A first
+  try put tasks, deals, process and details in the panel and left the
+  middle nearly empty (Magnus: "vi kanske flyttade för mycket till side
+  panel"). A component built for the middle gets a panel form
+  (`CrmTasksCard bare`, `RecordDiscussPanel bare`): no card of its own (the
+  panel is the frame), one thing per line, fields stacked to fit 320 px.
+- **Width.** A docked panel starts at 384 px; the person drags its left edge
+  between 320 and 560 (arrow keys on the focused edge, double click to
+  reset), remembered per panel and device, never more than 40 % of the
+  window. It slides in beside the page without dimming it.
+- **A drawer or a docked panel.** The Modules and Integrations pages open a
+  *drawer* (`Sheet`, over the page, dimmed): you pick one thing from a grid,
+  set it up and go back. A record or a document opens a *docked panel*
+  (`SidePanel`, beside the page): you work in the middle with the panel in
+  view. Choose by that: settings of one chosen item → drawer; a companion
+  to the thing being read → panel.
 - A record's panel may start **open** where it docks
   (`useSidePanelState(surface, tab, true)`): its sections are part of the
   first read. On a phone it never opens by itself: a sheet would cover the
@@ -89,9 +102,13 @@ category: general
   panel's head (`ask={…}`) turns the panel into it and back.
 - Each surface chooses its tabs or sections. One with nothing to show is
   `hidden`. Typical sets:
-  - document (wiki, KB, contract template): Outline · Info · History · Links · Ask
-  - person or company (contact, lead), as sections: Tasks · Deals · Process · Details · Emails · Visits, and Ask
-  - money (invoice, quote, order): Payments · History · Ask
+  - wiki page, as a record (2026-12-14): Activity = Versions; details = Outline · Info · Links, and Ask in the head
+  - report, as a record (2026-12-15): Activity = Versions; details = Info, and Ask in the head; both closed (it is read first), `BOTH_FIT` 1800 px beside its list
+  - agreement, as a record (2026-12-14): Activity = Timeline (sent, opened, signed or declined and by whom, ended) · Versions · Agents; details = linked documents, and Ask in the head
+  - editor or document, as a record (2026-12-15): KB article — Activity = Versions, details = Settings; uploaded document — Activity = Versions · Signatures, details = Share links; blog post — details only (Settings · SEO, it keeps no history); Ask in the head
+  - person (contact, lead), as sections: Tasks · Log · Emails · Visits, and Ask (deals, process and details in the middle)
+  - company, as a record (2026-12-15): people, notes and research in the middle; Activity = Timeline (people added, research, quotes, invoices and agreements sent, accepted, signed, paid — each module only when it is on) · Agents; details = Info · Portal, and Ask in the head
+  - money (quote, invoice), as a record (2026-12-14): Activity = Timeline · (revisions | credit notes) · Agents; details = what we keep beside it (prepayment and notes, files | the e-invoice), and Ask in the head
 - **Ask** is always FlowPilot. It hands the question to FlowChat
   (`/admin/flowchat?prompt=…`), pre-filled with what the page is about and
   never sent by itself. A surface never builds its own AI call (Law 3); see
@@ -113,6 +130,68 @@ Top right, in this order:
 
 The left of the top bar is a list toggle and the breadcrumb (follow the
 record's parent where there is one).
+
+**The record's name is its menu (2026-12-14, first on the contact).** In
+Claude the session's name top left ("Flowwink Cloud ▾") opens everything you
+do with the session; in Figma and Google Docs the file's name does. A
+record does the same: the last crumb is `RecordTitleMenu`
+(`src/components/admin/side-panel/RecordTitleMenu.tsx`) — the record's name
+with a chevron, opening the actions ON the record (score, jump to a part,
+copy link, delete last after a separator). It replaces `···`: the menu sits
+by the name of the thing it acts on, and the top right keeps what you do
+next (primary, Share) and the panel toggles. Surfaces adopt it one at a
+time; until then `···` stays where rule 3 puts it.
+
+**Two panels on a record (2026-12-14, first on the contact).** Claude has
+two toggles, the activity panel and the side panel; a record can have both:
+- **Activity** (`Activity` icon, left of the two): what HAPPENS with the
+  record — tasks, the log and its timeline, what the agents changed
+  (`RecordAgentWork`: `agent_activity` rows naming the record, changes only,
+  read through the table's policy), emails, visits. Open by default where it
+  docks.
+- **Side panel** (`PanelRight`, right): what we KNOW about it — contact
+  details, source, score, consent — and Ask, a question about the record.
+  Closed by default.
+- One at a time below 1600 px (opening one closes the other); both beside
+  the record above it. Each remembers its width and folds.
+- **The deal** follows (2026-12-14): its stage, notes and quotes are the
+  middle; Tasks, Log, Notes, Agents and Change history the Activity panel;
+  value, team, contact, tags, followers and reports the side panel. A
+  timeline or form that goes into a panel takes `bare` (no card, the form
+  stacked to the panel's width, an outline Add instead of a filled one).
+- **The quote** follows (2026-12-14): the middle stays what the customer
+  reads; the Activity panel is its Timeline (`quoteTimeline` — created, sent,
+  opened, reminded, accepted or declined by whom, invoiced, paid), Revisions
+  and Agents; prepayment, internal notes, files and Ask the side panel; its
+  number in the breadcrumb is the menu (approval, the status steps, delete
+  last). A component that only ever lives in a panel draws no card or title
+  of its own — the section names it.
+
+**The same rule off a record (2026-12-14).** A chat's session is a record:
+its header reads `FlowChat / <session> ▾` (`ChatSessionTitle` in
+`ChatShell`'s `session` slot) — new, rename, copy link where the surface has
+an address for a session, all sessions, delete last. FlowPilot's status bar
+reads `FlowPilot ▾` (behaviour, what needs you, FlowChat, copy link,
+Modules) and ends with an Activity toggle: what it changed lately
+(`AgentWorkList scope={{ agent }}`, the reader behind a contact's Agents
+section). Tabs stay in the middle — they are where you read, not what you
+do. A wiki page has both panels and the name menu, like a contact: its
+versions are its Activity, the outline, tags and links its details, both
+closed until asked for (it is read first), and below `BOTH_FIT` (1800 px —
+it has its page list too) one at a time. **The editors follow (2026-12-15):**
+a KB article and an uploaded document have both panels the same way (their
+versions — and a document's signatures — are Activity, closed until asked
+for), and every editor's name in the breadcrumb is its menu. A page with
+nothing happening of its own (a blog post keeps no history) has only the
+details panel and the name menu — never an empty Activity panel.
+**A support case follows (2026-12-15)** and stopped being a drawer: a record
+needs an address (`/admin/tickets/:id`). The middle is the conversation and
+the answer box; Activity the timeline, time and agents; the side panel
+status, owner, requester, tags, suggested articles and Ask. A record shown
+in a drawer over its list is a record without an address — make it a page.
+**An order follows (2026-12-15)**: what was bought, where it goes and the
+fulfillment in the middle; notes, history and agents in Activity; payment,
+customer, invoice, tags and followers in the side panel.
 
 ### 4. The list on the left is for coming back; search is for finding
 

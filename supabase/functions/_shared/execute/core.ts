@@ -6,6 +6,7 @@
 // in-process. The HTTP function (agent-execute/index.ts) is a thin wrapper:
 // parse the auth header → this → wrap in a Response. The JSON bundles stay in
 // agent-execute/ (scripts/generated-artifacts.ts writes them there).
+import { readVariantLine } from '../quotes/variant-line.ts';
 import { describeSettings, judgeSettingWrite, redactSetting, SETTINGS_CATALOG } from '../settings/catalog.ts';
 import { shapeBlogList, shapeKnowledgeHits, auditPostList, shapeAdminBlogList } from '../skills/lean-answers.ts';
 import { KNOWLEDGE_SOURCE_MODULE, narrowKnowledgeSources } from '../skills/knowledge-reach.ts';
@@ -37,6 +38,7 @@ import { stampAgentError, classifyRuleRefusal, RAISE_EXCEPTION_SQLSTATE } from '
 import { applyBodyEdits, readBodyEdits } from '../wiki/body-edits.ts';
 import { scheduleState, SCHEDULE_STATE_LEGEND, type ScheduledAutomation } from '../automations/schedule-state.ts';
 import { fetchPublic } from '../net/outbound-url.ts';
+import { fetchLinkPreview, firstUrl } from '../net/link-preview.ts';
 import { classifySkillModule } from '../mcp/groups.ts';
 import { readAllRows } from '../read-all-rows.ts';
 import { fiscalYearOf, fiscalYearStart, openingBalancesAt } from '../accounting/opening-balance.ts';
@@ -8391,6 +8393,23 @@ async function executeRiverAction(
     };
   }
 
+  // The card under a pasted link: read from the post's OWN body, never from
+  // an argument, so the skill can only ever fill in what the post says.
+  if (skillName === 'preview_river_link') {
+    const postId = String(args.post_id ?? '').trim();
+    if (!postId) return { error: 'post_id is required', code: 'MISSING_REQUIRED_PARAMETER' };
+    const { data: post, error: readErr } = await supabase
+      .from('river_posts').select('id, body').eq('id', postId).maybeSingle();
+    if (readErr) throw new Error(`read river post failed: ${readErr.message}`);
+    if (!post) return { found: false, error: `No River post with id ${postId}`, code: 'NOT_FOUND' };
+    const url = firstUrl(String((post as { body?: unknown }).body ?? ''));
+    const preview = url ? await fetchLinkPreview(url) : null;
+    const { error: updErr } = await supabase
+      .from('river_posts').update({ link_preview: preview }).eq('id', postId);
+    if (updErr) throw new Error(`save link preview failed: ${updErr.message}`);
+    return { post_id: postId, url, link_preview: preview, status: preview ? 'previewed' : 'no_preview' };
+  }
+
   const action = String((args as any).action || 'list');
 
   if (action === 'list') {
@@ -8454,6 +8473,12 @@ async function executeRiverAction(
 
     const insert: Record<string, unknown> = { body, media_urls };
     if (parent_id) insert.parent_id = parent_id;
+    // An agent's post with a link gets its card as a person's does.
+    const linked = firstUrl(body);
+    if (linked) {
+      const preview = await fetchLinkPreview(linked);
+      if (preview) insert.link_preview = preview;
+    }
 
     // river_posts.author_id is `DEFAULT auth.uid() NOT NULL`, so service-role
     // (autonomous MCP) writes — which have no auth.uid() — hit the NOT NULL
@@ -14583,7 +14608,7 @@ async function executeDbAction(
       // Strip them from the quote payload; create/update fold them into an implicit line.
       const QUOTE_LINE_ONLY = new Set([
         'description', 'quantity', 'qty', 'unit', 'unit_price_cents', 'unit_price',
-        'discount_pct', 'tax_rate_pct', 'product_id', 'name', 'position',
+        'discount_pct', 'tax_rate_pct', 'product_id', 'variant_id', 'name', 'position',
       ]);
       const stripQuoteInternal = (obj: Record<string, unknown>): Record<string, unknown> => {
         const out: Record<string, unknown> = {};
@@ -14604,7 +14629,7 @@ async function executeDbAction(
         return [{
           description: a.description, quantity: a.quantity, unit: a.unit,
           unit_price_cents: a.unit_price_cents, unit_price: a.unit_price,
-          tax_rate_pct: a.tax_rate_pct, discount_pct: a.discount_pct, product_id: a.product_id,
+          tax_rate_pct: a.tax_rate_pct, discount_pct: a.discount_pct, product_id: a.product_id, variant_id: a.variant_id,
         }];
       };
 
@@ -14649,12 +14674,18 @@ async function executeDbAction(
             product = data as any;
           }
 
-          const description = String(it.description ?? it.name ?? product?.name ?? '').trim();
+          // A variant names its product, and adds what it costs beside it.
+          const variantId = it.variant_id ?? it.variantId ?? null;
+          const variant = variantId ? await readVariantLine(supabase, where, String(variantId), product) : null;
+          product = product ?? variant?.product ?? null;
+
+          const description = String(it.description ?? it.name
+            ?? (product ? [product.name, variant?.label].filter(Boolean).join(' – ') : '')).trim();
           const rawPrice = it.unit_price_cents ?? it.unitPriceCents ?? it.price_cents
             ?? (it.unit_price != null ? Math.round(Number(it.unit_price) * 100) : undefined);
           const unitPriceCents = rawPrice !== undefined && rawPrice !== null
             ? Number(rawPrice)
-            : (product ? Number(product.price_cents ?? NaN) : NaN);
+            : (product ? Number(product.price_cents ?? NaN) + (variant?.priceDeltaCents ?? 0) : NaN);
           const quantity = Number(it.quantity ?? it.qty ?? 1);
 
           if (!description) {
@@ -14677,6 +14708,7 @@ async function executeDbAction(
             tax_rate_pct: it.tax_rate_pct ?? 25,
             discount_pct: it.discount_pct ?? 0,
             product_id: product?.id ?? null,
+            variant_id: variant?.id ?? null,
           });
         }
         return rows;
@@ -14788,7 +14820,7 @@ async function executeDbAction(
           description: a.description, quantity: a.quantity, unit: a.unit,
           unit_price_cents: a.unit_price_cents, tax_rate_pct: a.tax_rate_pct,
           discount_pct: a.discount_pct,
-          product_id: a.product_id,
+          product_id: a.product_id, variant_id: a.variant_id,
         }]);
         return { added: true, quote_id: qid, items_inserted: inserted };
       }
@@ -15076,6 +15108,7 @@ async function executeDbAction(
         const orderItems = qItems.map((it: any) => ({
           order_id: order.id,
           product_id: it.product_id ?? null,
+          variant_id: it.variant_id ?? null,
           product_name: it.description,
           quantity: Number(it.quantity) || 1,
           price_cents: Number(it.unit_price_cents) || 0,
@@ -15995,6 +16028,7 @@ async function executeDbAction(
 
     case 'contracts': {
       // ─── Contracts module: 6 skills, all routed via handler='db:contracts' ──
+      const CONTRACT_BILLING_FIELDS = ['billing_enabled', 'billing_amount_cents', 'billing_interval', 'billing_interval_count', 'billing_next_date', 'billing_due_in_days', 'billing_tax_rate'];
       const VALID_CONTRACT_STATUS = new Set(['draft', 'pending_signature', 'active', 'expired', 'terminated']);
 
       // send_contract_for_signature — issue accept_token + signing URL
@@ -16034,7 +16068,7 @@ async function executeDbAction(
           const unresolved = (Array.isArray(readiness.blocking) ? readiness.blocking : [])
             .map((b: { part?: string; items?: string[] }) => `${b.part}: ${(b.items ?? []).join(', ')}`).join('; ');
           return {
-            error: `Contract ${readiness.contract_number ?? contract.id} is not ready to send for signature — unresolved: ${unresolved}. Fill them in (manage_contract update body_markdown / manage_contract_appendix update), then send again.`,
+            error: `Contract ${readiness.contract_number ?? contract.id} is not ready to send for signature — unresolved: ${unresolved}. Fill them in (manage_contract update body_markdown / manage_contract_appendix update), attach what is missing (manage_contract_appendix create), then send again.`,
             blocking: readiness.blocking,
             warnings: readiness.warnings,
           };
@@ -16224,7 +16258,7 @@ async function executeDbAction(
       if (skillName === 'list_contract_templates') {
         const { contract_type, language } = args as any;
         let q = supabase.from('contract_templates')
-          .select('id, name, description, contract_type, language, default_currency, default_renewal_type, default_renewal_notice_days, is_default')
+          .select('id, name, description, contract_type, language, default_currency, default_renewal_type, default_renewal_notice_days, is_default, is_public, attached_template_ids')
           .eq('is_active', true)
           .order('is_default', { ascending: false })
           .order('contract_type', { ascending: true })
@@ -16262,6 +16296,12 @@ async function executeDbAction(
           for (const k of ['title', 'start_date', 'end_date', 'value_cents', 'currency', 'quote_id']) {
             if (a[k] !== undefined) overrides[k] = a[k];
           }
+          // The agreement is in the quote's currency: its price table is.
+          if (a.quote_id && !a.currency) {
+            const { data: q, error: qErr } = await supabase.from('quotes').select('currency').eq('id', a.quote_id).maybeSingle();
+            if (qErr) throw new Error(`Read quote failed: ${qErr.message}`);
+            if (q?.currency) overrides.currency = q.currency;
+          }
           const { data, error } = await supabase.rpc('create_contract_from_template', {
             p_template_id: a.template_id,
             p_counterparty_name: a.counterparty_name,
@@ -16270,7 +16310,22 @@ async function executeDbAction(
           });
           if (error) throw new Error(`Create contract from template failed: ${error.message}`);
           const row = Array.isArray(data) ? data[0] : data;
-          return { created: true, from_template: a.template_id, contract_id: row?.contract_id, title: row?.title, status: row?.status };
+          // The row took the quote's recurring fee; what the caller said wins. The
+          // template path dropped these fields until 2026-12-15.
+          const billing: Record<string, unknown> = {};
+          for (const k of CONTRACT_BILLING_FIELDS) if (a[k] !== undefined) billing[k] = a[k];
+          const own = supabase.from('contracts');
+          const columns = 'billing_enabled, billing_amount_cents, billing_interval, billing_next_date, currency';
+          const { data: billed, error: billErr } = Object.keys(billing).length > 0
+            ? await own.update(billing).eq('id', row?.contract_id).select(columns).single()
+            : await own.select(columns).eq('id', row?.contract_id).single();
+          return {
+            created: true, from_template: a.template_id, contract_id: row?.contract_id, title: row?.title, status: row?.status,
+            // The agreement exists: a retry would make a second one.
+            ...(billErr
+              ? { billing_error: `The agreement is created, its billing terms are not set: ${billErr.message}. Set them with action update on this contract_id; do not create it again.` }
+              : { billing: billed }),
+          };
         }
 
         // Direct create path: requires either a real body_markdown (>=200 chars) or a file_url.
@@ -16299,7 +16354,7 @@ async function executeDbAction(
         };
         // Recurring-billing config (lets an agent enable generate_contract_invoice; the
         // billing_* columns were previously unreachable via the skill — QA 2026-07-10).
-        for (const k of ['billing_enabled', 'billing_amount_cents', 'billing_interval', 'billing_interval_count', 'billing_next_date', 'billing_due_in_days', 'billing_tax_rate', 'quote_id']) {
+        for (const k of [...CONTRACT_BILLING_FIELDS, 'quote_id']) {
           if (a[k] !== undefined) insertData[k] = a[k];
         }
         const { data, error } = await supabase.from('contracts').insert(insertData)
@@ -16336,7 +16391,7 @@ async function executeDbAction(
       if (action === 'update') {
         const { contract_id, ...rest } = args as any;
         if (!contract_id) throw new Error('contract_id is required');
-        const allowed = ['title', 'counterparty_name', 'counterparty_email', 'contract_type', 'status', 'start_date', 'end_date', 'renewal_type', 'renewal_notice_days', 'value_cents', 'currency', 'notes', 'body_markdown', 'file_url', 'billing_enabled', 'billing_amount_cents', 'billing_interval', 'billing_interval_count', 'billing_next_date', 'billing_due_in_days', 'billing_tax_rate'];
+        const allowed = ['title', 'counterparty_name', 'counterparty_email', 'contract_type', 'status', 'start_date', 'end_date', 'renewal_type', 'renewal_notice_days', 'value_cents', 'currency', 'notes', 'body_markdown', 'file_url', ...CONTRACT_BILLING_FIELDS];
         const updates: Record<string, unknown> = {};
         for (const k of allowed) if (rest[k] !== undefined) updates[k] = rest[k];
         if (updates.status && !VALID_CONTRACT_STATUS.has(updates.status as string)) {

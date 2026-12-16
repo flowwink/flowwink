@@ -6,6 +6,7 @@
  *
  * No PDF generation by design — browser print-to-PDF covers the SMB need.
  */
+import { useEffect } from 'react';
 import { useLocation, useParams, Link } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
 import { useQuery } from '@tanstack/react-query';
@@ -21,7 +22,8 @@ import { useQuoteProcessSettings } from '@/hooks/useSiteSettings';
 // from the writer rather than retyped here, so the reader can never disagree
 // with what was actually stored (same pattern as src/lib/email-preview.ts).
 import { QUOTE_CONTENT_HASH_ALG } from '../../supabase/functions/_shared/quote-lines';
-import { useUiText } from '@/lib/ui-text';
+import { useSetUiTextLang, useUiText } from '@/lib/ui-text';
+import { usePublicContract } from '@/hooks/useContractWorkflow';
 
 interface CertificateSignature {
   action: 'accept' | 'reject';
@@ -79,6 +81,15 @@ export default function SignatureCertificatePage() {
   const { data: quoteProcess } = useQuoteProcessSettings();
   const contractMode = quoteProcess?.accept_behavior === 'contract';
 
+  // An agreement's certificate speaks the agreement's language, as its signing page does.
+  const { data: contract } = usePublicContract(kind === 'contract' ? token : undefined);
+  const language = (contract as { language?: string | null } | null | undefined)?.language ?? null;
+  const setUiTextLang = useSetUiTextLang();
+  useEffect(() => {
+    setUiTextLang(language);
+    return () => setUiTextLang(null);
+  }, [language, setUiTextLang]);
+
   const { data: cert, isLoading } = useQuery({
     queryKey: ['signature-certificate', kind, token],
     queryFn: async () => {
@@ -119,6 +130,14 @@ export default function SignatureCertificatePage() {
   const sig = cert.signature;
   const accepted = sig?.action === 'accept';
   const amountCents = cert.kind === 'quote' ? cert.total_cents : cert.value_cents;
+  // The stored word is the database's ("active"); the reader gets the signing page's own.
+  const statusText = ({
+    active: t('contract.status.active', 'signed'),
+    expired: t('contract.status.expired', 'expired'),
+    terminated: t('contract.status.terminated', 'ended'),
+    accepted: t('certificate.accepted', 'Accepted'),
+    rejected: t('certificate.declined', 'Declined'),
+  } as Record<string, string>)[cert.status] ?? cert.status.replace('_', ' ');
   const fmtAmount = (cents: number) => formatCurrency(cents, cert.currency);
   const docLabel = cert.kind === 'quote' ? t('certificate.quote', 'Quote') : t('certificate.contract', 'Agreement');
   const payment = cert.payment ?? null;
@@ -195,7 +214,7 @@ export default function SignatureCertificatePage() {
                 {cert.title && cert.title !== cert.reference ? ` — ${cert.title}` : ''}
               </Row>
               <Row label={t('certificate.version', 'Version')}>v{cert.version}</Row>
-              <Row label={t('certificate.status', 'Status')}>{cert.status.replace('_', ' ')}</Row>
+              <Row label={t('certificate.status', 'Status')}>{statusText}</Row>
               {cert.counterparty_name && <Row label={t('certificate.counterparty', 'Counterparty')}>{cert.counterparty_name}</Row>}
               {typeof amountCents === 'number' && amountCents > 0 && (
                 <Row label={t('certificate.amount', 'Amount')}>{fmtAmount(amountCents)}</Row>

@@ -9,12 +9,12 @@
 export function entityLink(entityType: string | null | undefined, entityId: string | null | undefined): string | null {
   if (!entityType || !entityId) return null;
   switch (entityType) {
-    case 'ticket': return `/admin/tickets?ticket=${entityId}`;
+    case 'ticket': return `/admin/tickets/${entityId}`;
     case 'lead': return `/admin/contacts/${entityId}`;
     case 'deal': return `/admin/deals/${entityId}`;
     case 'company': return `/admin/companies/${entityId}`;
     case 'contract': return `/admin/contracts/${entityId}`;
-    case 'order': return `/admin/orders?order=${entityId}`;
+    case 'order': return `/admin/orders/${entityId}`;
     case 'invoice': return `/admin/invoices/${entityId}`;
     case 'quote': return `/admin/quotes/${entityId}`;
     case 'project': return `/admin/projects?project=${entityId}`;

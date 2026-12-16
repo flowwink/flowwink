@@ -1,5 +1,5 @@
 import { logger } from '@/lib/logger';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { AdminLayout } from '@/components/admin/AdminLayout';
 import { Badge } from '@/components/ui/badge';
@@ -36,7 +36,7 @@ import { toast } from 'sonner';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   Mail, Phone, Building, Calendar, Sparkles, AlertCircle, Check, ChevronsUpDown, X, Plus, Loader2, RefreshCw,
-  MoreHorizontal, PanelRight, Share,
+  Activity, PanelRight, Share,
 } from 'lucide-react';
 import {
   DropdownMenu,
@@ -48,6 +48,8 @@ import {
 import { SidePanel, type SidePanelSection } from '@/components/admin/side-panel/SidePanel';
 import { ReadingColumn } from '@/components/admin/side-panel/ReadingColumn';
 import { AskTab } from '@/components/admin/side-panel/AskTab';
+import { RecordTitleMenu } from '@/components/admin/side-panel/RecordTitleMenu';
+import { RecordAgentWork } from '@/components/admin/crm/RecordAgentWork';
 import { useSidePanelState } from '@/hooks/useSidePanelState';
 import { useAuth } from '@/hooks/useAuth';
 import {
@@ -63,6 +65,9 @@ import {
 import { usePlatformFormat } from '@/hooks/usePlatformFormat';
 import { cn } from '@/lib/utils';
 import { ProvenanceLine } from '@/components/ui/provenance-line';
+
+/** Wide enough for the record and both panels side by side. */
+const BOTH_FIT = 1600;
 
 export default function LeadDetailPage() {
   const { formatDateTime } = usePlatformFormat();
@@ -95,7 +100,16 @@ export default function LeadDetailPage() {
   // Above the loading/not-found returns: hooks must run in the same order every
   // render, and the early returns below are exactly the trap.
   const statusOptions = useLeadStatusOptions();
-  const panel = useSidePanelState('contact', 'details', true);
+  // Two panels, as Claude has: Activity (what happens) open by default, the
+  // side panel (what we know) closed. Below BOTH_FIT only one is open at a
+  // time — two docked panels leave the record too narrow a column.
+  const panel = useSidePanelState('contact', 'log', true);
+  const detailsPanel = useSidePanelState('contact-details', 'details');
+  // Both remembered open, then the window shrank: keep the Activity panel.
+  useEffect(() => {
+    if (panel.open && detailsPanel.open && window.innerWidth < BOTH_FIT) detailsPanel.setOpen(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const { data: openTasks = [] } = useCrmTasks({ leadId: id });
   const { data: contactDeals = [] } = useDeals(id);
   const dealsOn = useIsModuleEnabled('deals');
@@ -247,6 +261,13 @@ export default function LeadDetailPage() {
   };
   const displayName = lead.name || lead.email;
   const iconBtn = 'h-8 w-8 p-0 text-muted-foreground hover:text-foreground';
+  // Opening one panel closes the other unless the window holds both beside
+  // the record (BOTH_FIT); a sheet on a phone is one at a time anyway.
+  const togglePanel = (which: 'activity' | 'details') => {
+    const [mine, other] = which === 'activity' ? [panel, detailsPanel] : [detailsPanel, panel];
+    if (!mine.open && other.open && window.innerWidth < BOTH_FIT) other.setOpen(false);
+    mine.toggle();
+  };
   // A timestamp as a short day ("3 dec") — the line under the name is a glance.
   const day = (ts: string) => formatDateTime(ts, { year: 'numeric', month: 'short', day: 'numeric', hour: undefined, minute: undefined });
 
@@ -397,43 +418,20 @@ export default function LeadDetailPage() {
   );
 
   /*
-   * The side panel: SECTIONS, all at once, each folded by a click — the
-   * contact's working parts (tasks, deals, where in the process) above what
-   * the page knows about them (details, emails, visits). Claude's activity
-   * panel is the model (Magnus 2026-12-13): it says what each part is and
-   * shows them together. The middle keeps the story — where we stand and the
-   * conversation. Open by default on a wide screen: tasks and deals are part
-   * of the first read.
+   * The SIDE PANEL — what we know about the contact (Magnus 2026-12-14,
+   * after Claude's two toggles: activity, and the side panel with what the
+   * session knows). It changes seldom and is looked up, not worked in:
+   * how to reach them, where they came from, how warm, consent. Ask is here,
+   * in the panel's head: a question about the contact. Closed by default —
+   * the Activity panel is the first read.
    */
-  const sections: SidePanelSection[] = [
-    {
-      id: 'tasks',
-      label: 'Tasks',
-      count: openTasks.length || null,
-      content: <CrmTasksCard leadId={lead.id} bare />,
-    },
-    {
-      // The process flow's "Create deal" opens this section's dialog.
-      id: 'deals',
-      label: 'Deals',
-      count: contactDeals.length || null,
-      hidden: !dealsOn,
-      content: <div id="lead-deals"><DealSection leadId={lead.id} variant="panel" /></div>,
-    },
-    {
-      // Where this record stands in quote-to-cash — an onboarding read: new
-      // colleagues read the chain, not the modules.
-      id: 'process',
-      label: 'Process',
-      content: <LeadProcessFlow leadId={lead.id} email={lead.email} />,
-    },
+  const detailSections: SidePanelSection[] = [
     {
       id: 'details',
-      label: 'Details',
+      label: 'Contact',
       content: (
-        <div className="space-y-6 text-[13px]">
+        <div className="text-[13px]">
           <section className="space-y-2.5">
-            <h4 className="font-sans text-xs font-medium text-muted-foreground">Contact</h4>
             <div className="flex items-center gap-2.5">
               <Mail className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
               <a href={`mailto:${lead.email}`} className="truncate hover:underline">{lead.email}</a>
@@ -453,15 +451,27 @@ export default function LeadDetailPage() {
               <span>Created {formatDateTime(lead.created_at, { year: 'numeric', month: 'long', day: 'numeric', hour: undefined, minute: undefined })}</span>
             </div>
           </section>
-
+        </div>
+      ),
+    },
+    {
+      id: 'source',
+      label: 'Source',
+      content: (
+        <div className="text-[13px]">
           <section className="space-y-1.5">
-            <h4 className="font-sans text-xs font-medium text-muted-foreground">Source</h4>
             <p>{lead.source}{lead.source_id ? <span className="text-muted-foreground"> · ID: {lead.source_id}</span> : null}</p>
           </section>
-
+        </div>
+      ),
+    },
+    {
+      id: 'score',
+      label: 'Score',
+      content: (
+        <div className="space-y-4 text-[13px]">
           <section className="space-y-1.5">
-            <h4 className="font-sans text-xs font-medium text-muted-foreground">Activity score</h4>
-            <p className="text-base font-medium tabular-nums">{lead.score} points</p>
+            <p className="text-base font-medium tabular-nums">{lead.score} activity points</p>
             {/* #97 A7: the score is deterministic activity counting —
                 never let a bare number read as an AI judgement. */}
             <ProvenanceLine>
@@ -472,18 +482,54 @@ export default function LeadDetailPage() {
               {qualifyLead.isPending ? 'Scoring...' : 'Score activity'}
             </Button>
           </section>
-
           {/* Predictive scoring (crm parity: scoring) */}
           <LeadPredictiveScoreCard leadId={lead.id} />
-
+        </div>
+      ),
+    },
+    {
+      id: 'consent',
+      label: 'Consent',
+      content: (
+        <div className="text-[13px]">
           {/* GDPR consent center (crm parity: consent_center) */}
           <LeadConsentCard email={lead.email} />
         </div>
       ),
     },
+  ];
+
+  /*
+   * The ACTIVITY panel (Magnus 2026-12-14: "är inte det aktiviteter som skall
+   * ligga på den — den är väl default synlig"): what happens with the contact
+   * over time — the tasks ahead, the log to write in and read, the emails and
+   * the visits, and what the agents did with it. Open by default on a wide
+   * screen, as Claude's activity panel is. The middle keeps the record
+   * itself: where we stand, the deals, the process.
+   */
+  const sections: SidePanelSection[] = [
     {
-      // Drill-downs into what the conversation in the middle already
-      // summarises: the email-only view (full bodies, open quotes) …
+      id: 'tasks',
+      label: 'Tasks',
+      count: openTasks.length || null,
+      content: <CrmTasksCard leadId={lead.id} bare />,
+    },
+    {
+      // Note / Call / Email / Meeting, and the timeline under it.
+      id: 'log',
+      label: 'Log',
+      content: <RecordDiscussPanel leadId={lead.id} email={lead.email} bare />,
+    },
+    {
+      // What FlowPilot and the connected agents changed on the contact —
+      // Claude's activity panel shows what Claude is doing.
+      id: 'agents',
+      label: 'Agents',
+      content: <RecordAgentWork leadId={lead.id} />,
+    },
+    {
+      // Drill-downs into what the log already tells: the email-only view
+      // (full bodies, open quotes) …
       id: 'emails',
       label: 'Emails',
       collapsed: true,
@@ -515,11 +561,23 @@ export default function LeadDetailPage() {
   return (
     <AdminLayout>
       {/* The top bar: where you are on the left, what you can do on the right. */}
+      {/* The top bar: the record and its menu on the left, what you do next
+          and the two panels on the right. */}
       <div className="mb-6 flex flex-wrap items-center justify-between gap-2">
-        <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground">
+        <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1 text-[13px] text-muted-foreground">
           <Link to="/admin/contacts" className="shrink-0 hover:text-foreground">Contacts</Link>
           <span aria-hidden="true">/</span>
-          <span className="truncate text-foreground">{displayName}</span>
+          <RecordTitleMenu name={displayName} label={`${displayName} — actions`}>
+            <DropdownMenuItem onSelect={handleQualify} disabled={qualifyLead.isPending}>Score activity</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => document.getElementById('lead-process')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
+              Where in the process
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={copyLink}>Copy link</DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => setConfirmDelete(true)} className="text-destructive focus:text-destructive">
+              Delete contact
+            </DropdownMenuItem>
+          </RecordTitleMenu>
         </nav>
         <div className="flex items-center gap-1">
           <Button variant="ghost" size="sm" onClick={() => setShowEmailDialog(true)}>Email</Button>
@@ -538,28 +596,24 @@ export default function LeadDetailPage() {
             variant="ghost"
             size="sm"
             className={cn(iconBtn, panel.open && 'bg-muted text-foreground')}
-            onClick={panel.toggle}
-            aria-label={panel.open ? 'Hide contact details' : 'Show contact details'}
+            onClick={() => togglePanel('activity')}
+            aria-label={panel.open ? 'Hide activity' : 'Show activity'}
             aria-pressed={panel.open}
-            title="Tasks, deals, process, details"
+            title="Activity — tasks, log, agents, emails, visits"
+          >
+            <Activity className="h-4 w-4" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            className={cn(iconBtn, detailsPanel.open && 'bg-muted text-foreground')}
+            onClick={() => togglePanel('details')}
+            aria-label={detailsPanel.open ? 'Hide contact details' : 'Show contact details'}
+            aria-pressed={detailsPanel.open}
+            title="Details — contact, source, score, consent, Ask"
           >
             <PanelRight className="h-4 w-4" />
           </Button>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="sm" className={iconBtn} aria-label="More actions">
-                <MoreHorizontal className="h-4 w-4" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onSelect={handleQualify} disabled={qualifyLead.isPending}>Score activity</DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => panel.show('process')}>Where in the process</DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onSelect={() => setConfirmDelete(true)} className="text-destructive focus:text-destructive">
-                Delete contact
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
         </div>
       </div>
 
@@ -665,23 +719,45 @@ export default function LeadDetailPage() {
               )}
             </section>
 
-            {/* Discuss: composer + unified cross-module timeline. The ACTION
-                surface — you come here to write, not to read. Notes are the Note
-                tab; a separate "Add Note" card used to write to the same
-                lead_activities log twice over. */}
-            <RecordDiscussPanel leadId={lead.id} email={lead.email} />
+            {/* The deals — what is being sold to this person. The process
+                flow's "Create deal" opens this section's dialog. */}
+            {dealsOn && (
+              <section id="lead-deals" className="scroll-mt-4">
+                <h2 className="mb-2 text-sm font-medium">
+                  Deals{contactDeals.length > 0 && <span className="ml-1.5 font-normal text-muted-foreground">{contactDeals.length}</span>}
+                </h2>
+                <DealSection leadId={lead.id} variant="panel" />
+              </section>
+            )}
+
+            {/* Where this record stands in quote-to-cash — an onboarding read:
+                new colleagues read the chain, not the modules. */}
+            <section id="lead-process" className="scroll-mt-4">
+              <h2 className="mb-3 text-sm font-medium">Process</h2>
+              <LeadProcessFlow leadId={lead.id} email={lead.email} />
+            </section>
+
           </ReadingColumn>
         </main>
 
         <SidePanel
-          label="Contact details"
-          title="Contact"
+          label="Contact activity"
+          title="Activity"
           sections={sections}
-          ask={ask}
           active={panel.tab}
           onActiveChange={panel.setTab}
           open={panel.open}
           onOpenChange={panel.setOpen}
+        />
+        <SidePanel
+          label="Contact details"
+          title="Details"
+          sections={detailSections}
+          ask={ask}
+          active={detailsPanel.tab}
+          onActiveChange={detailsPanel.setTab}
+          open={detailsPanel.open}
+          onOpenChange={detailsPanel.setOpen}
         />
       </div>
 

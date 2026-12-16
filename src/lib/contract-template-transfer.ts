@@ -13,7 +13,8 @@ import { homeCurrency } from '@/lib/platform-fallbacks';
  */
 
 export const BUNDLE_FORMAT = 'flowwink-contract-templates';
-export const BUNDLE_VERSION = 1;
+/** 2 (2026-12-15): `attached_templates`, the documents a template always brings. A version 1 file still imports. */
+export const BUNDLE_VERSION = 2;
 
 export interface TransferableTemplate {
   name: string;
@@ -27,6 +28,8 @@ export interface TransferableTemplate {
   default_value_cents: number | null;
   is_public: boolean;
   is_active: boolean;
+  /** Names, never ids: the receiving instance finds its own rows by name. */
+  attached_templates?: string[];
 }
 
 export interface TemplateBundle {
@@ -46,6 +49,7 @@ export interface TemplateBundle {
 export const KNOWN_TOKENS = [
   'counterparty.name', 'counterparty.email', 'today', 'start_date', 'end_date',
   'value', 'currency', 'title', 'counterparty.org_number', 'counterparty.address',
+  'counterparty.contact', 'contract.number',
   'supplier.name', 'supplier.org_number', 'supplier.address', 'supplier.phone',
   'supplier.email', 'supplier.signatory', 'terms_url', 'site_url', 'quote.lines',
 ] as const;
@@ -59,7 +63,12 @@ export function buildBundle(templates: TransferableTemplate[]): TemplateBundle {
   };
 }
 
-export function toTransferable(row: Record<string, unknown>): TransferableTemplate {
+export function toTransferable(
+  row: Record<string, unknown>,
+  nameOf: (id: string) => string | undefined = () => undefined,
+): TransferableTemplate {
+  const attached = ((row.attached_template_ids as string[] | null) ?? [])
+    .map(nameOf).filter((n): n is string => !!n);
   return {
     name: String(row.name ?? ''),
     description: (row.description as string) ?? null,
@@ -74,7 +83,33 @@ export function toTransferable(row: Record<string, unknown>): TransferableTempla
     default_value_cents: (row.default_value_cents as number) ?? null,
     is_public: Boolean(row.is_public),
     is_active: Boolean(row.is_active),
+    ...(attached.length ? { attached_templates: attached } : {}),
   };
+}
+
+/**
+ * What each imported template attaches, as this instance's ids. Run after the
+ * insert: a template may attach one that came in the same file.
+ */
+export function resolveAttachments(
+  imported: TransferableTemplate[],
+  rows: { id: string; name: string; is_active: boolean }[],
+): { updates: { id: string; attached_template_ids: string[] }[]; missing: string[] } {
+  const key = (n: string) => n.trim().toLowerCase();
+  const byName = new Map(rows.map((r) => [key(r.name), r]));
+  const missing = new Set<string>();
+  const updates = imported.flatMap((t) => {
+    const self = byName.get(key(t.name));
+    if (!self || !t.attached_templates?.length) return [];
+    const ids = t.attached_templates.flatMap((n) => {
+      const row = byName.get(key(n));
+      if (row?.is_active) return [row.id];
+      missing.add(n);
+      return [];
+    });
+    return ids.length ? [{ id: self.id, attached_template_ids: ids }] : [];
+  });
+  return { updates, missing: [...missing] };
 }
 
 /** Parse and validate an uploaded bundle. Throws with a human message. */
@@ -104,6 +139,16 @@ export function parseBundle(raw: string): TemplateBundle {
     }
   }
   return b as TemplateBundle;
+}
+
+/**
+ * The undecided [brackets] of a text — what a customer would read as unfinished
+ * on the terms page. The SQL twin is `_contract_template_open_brackets`: not a
+ * markdown link, a checkbox, a footnote, or [HUVUDAVTALETS NUMMER].
+ */
+export function openBrackets(body: string): string[] {
+  const found = body.match(/\[[^\][\n]{1,160}\](?!\()/g) ?? [];
+  return [...new Set(found)].filter((b) => !/^\[(\s|x|X|\^.*)\]$/.test(b) && b !== '[HUVUDAVTALETS NUMMER]');
 }
 
 /** Every {{token}} in the body that the renderer will NOT fill. */

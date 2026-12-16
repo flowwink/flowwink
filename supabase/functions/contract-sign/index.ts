@@ -8,7 +8,7 @@ import { provisionPortalAccount } from '../_shared/provision-portal-account.ts';
 import { loadOrgName } from '../_shared/org-name.ts';
 import { sendAdminNotice } from '../_shared/notices/admin-notice-send.ts';
 import { resolveUiText } from '../_shared/locale/ui-text.ts';
-import { loadUiText } from '../_shared/locale/load-ui-text.ts';
+import { agreementLanguage, loadUiText } from '../_shared/locale/load-ui-text.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -143,8 +143,8 @@ Deno.serve(async (req: Request) => {
     if (updErr) throw updErr;
 
     // A signed contract becomes an active service the customer sees in their
-    // portal. Idempotent + one-per-contract in the DB, so a re-sign or a
-    // double-fire cannot mint a second. Never blocks the signing — a service
+    // portal — one per recurring line of its quote. Idempotent in the DB, so a
+    // re-sign or a double-fire cannot mint them again. Never blocks the signing — a service
     // that failed to appear is a follow-up, a signature that failed is a lost
     // deal.
     let serviceError: string | null = null;
@@ -177,9 +177,13 @@ Deno.serve(async (req: Request) => {
         const siteUrl = (general?.value as { siteUrl?: string } | null)?.siteUrl ?? '';
         const portal = await provisionPortalAccount(supabase, {
           email: contract.counterparty_email,
-          name: contract.counterparty_name,
+          // The account is a person's. The counterparty is the company when the
+          // customer is one, so the signer's own name is used when it is their address.
+          name: String(body.signer_email ?? '').trim().toLowerCase() === String(contract.counterparty_email ?? '').trim().toLowerCase()
+            ? (body.signer_name || contract.counterparty_name) : contract.counterparty_name,
           siteUrl,
           subjectNoun: 'service',
+          lang: await agreementLanguage(supabase, contract),
         });
         if (portal.status !== 'invited' && portal.status !== 'existing') {
           console.error('[contract-sign] portal invite:', portal.status, portal.reason ?? '');
@@ -225,9 +229,10 @@ Deno.serve(async (req: Request) => {
       const siteName = await loadOrgName(supabase, 'our team');
 
       if (body.action === 'accept') {
-        // The counterparty's receipt is in the site's language (it was English for everyone).
+        // The counterparty's receipt is in the agreement's language, as the mail and the page were.
         const uiTexts = await loadUiText(supabase);
-        const t = resolveUiText(uiTexts.map, uiTexts.siteLang, uiTexts.siteLang);
+        const lang = (await agreementLanguage(supabase, contract)) ?? uiTexts.siteLang;
+        const t = resolveUiText(uiTexts.map, lang, uiTexts.siteLang);
         const signedLine = t('contract.mail.signedSubject', 'Agreement signed — {title}').replace('{title}', contract.title);
         const html = `<!doctype html><html><body style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#f6f7f9;margin:0;padding:24px;color:#111">
   <div style="max-width:560px;margin:0 auto;background:#fff;border-radius:12px;padding:32px;border:1px solid #e6e8ec">
@@ -238,7 +243,7 @@ Deno.serve(async (req: Request) => {
   </div>
 </body></html>`;
         await supabase.functions.invoke('email-send', {
-          body: { to: body.signer_email, subject: signedLine, html },
+          body: { to: body.signer_email, subject: signedLine, html, locale: lang },
         });
       }
 

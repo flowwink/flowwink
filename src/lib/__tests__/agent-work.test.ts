@@ -184,13 +184,13 @@ describe('agent work', () => {
     expect(objectOf('manage_company', { company_id: U2, deal_id: U1 })?.href).toBe(`/admin/companies/${U2}`);
     // A create sends no id: the answer's does.
     expect(objectOf('manage_deal', { action: 'create' }, { deal: U1 })?.href).toBe(`/admin/deals/${U1}`);
-    expect(objectOf('manage_ticket', { action: 'create' }, { id: U1 })?.href).toBe(`/admin/tickets?ticket=${U1}`);
-    expect(objectOf('manage_ticket', { action: 'create' }, { item: U1 })?.href).toBe(`/admin/tickets?ticket=${U1}`);   // result.item.id
+    expect(objectOf('manage_ticket', { action: 'create' }, { id: U1 })?.href).toBe(`/admin/tickets/${U1}`);
+    expect(objectOf('manage_ticket', { action: 'create' }, { item: U1 })?.href).toBe(`/admin/tickets/${U1}`);   // result.item.id
     expect(objectOf('add_lead', { email: 'a@b.c' }, { lead_id: U1 })?.href).toBe(`/admin/leads/${U1}`);               // result.lead_id
     // result.id belongs to the skill's own record, never to another kind.
     expect(objectOf('manage_invoice', { action: 'create' }, { id: U1 })?.href).toBe(`/admin/invoices/${U1}`);
     expect(objectOf('manage_expenses', { action: 'create' }, { id: U1 })).toBeNull();
-    expect(objectOf('manage_orders', { order_id: U2 })?.href).toBe(`/admin/orders?order=${U2}`);
+    expect(objectOf('manage_orders', { order_id: U2 })?.href).toBe(`/admin/orders/${U2}`);
     // A placeholder or a name is not an address.
     expect(objectOf('manage_deal', { deal_id: '<deal_id>' })).toBeNull();
     expect(objectOf('manage_deal', { deal_id: '../../settings' })).toBeNull();

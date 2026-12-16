@@ -153,7 +153,7 @@ describe('the invoice says who is asking and how to pay — and reaches the cust
   });
 
   it('the invoice is a step on the customer path', () => {
-    expect(read('scripts/customer-path/index.ts')).toMatch(/\[quoteAccepted, contractSigned, invoicePaid, bookingChanged, shopPurchase, portalShowsWhatTheCustomerHas\]/);
+    expect(read('scripts/customer-path/index.ts')).toMatch(/\[quoteAccepted, contractSigned, invoicePaid, bookingChanged, shopPurchase, portalShowsWhatTheCustomerHas, orderInItsLanguage\('sv'\), orderInItsLanguage\('en'\)\]/);
   });
 });
 
@@ -162,7 +162,7 @@ describe('the customer hears about their case', () => {
   const mod = read('src/lib/modules/tickets-module.ts');
   const handler = read('supabase/functions/comms-send/ticket_update.ts');
   const sql = read('supabase/migrations/20261118120000_kunden-far-veta-om-sitt-arende.sql');
-  const drawer = read('src/components/admin/tickets/TicketDetailDrawer.tsx');
+  const drawer = read('src/components/admin/tickets/TicketConversation.tsx');
 
   it('two automations answer a new case and a staff reply with the mail skill', () => {
     for (const [event, arg] of [['ticket.created', "ticket_id: '{{event.payload.id}}'"], ['ticket.replied', "comment_id: '{{event.payload.id}}'"]] as const) {
@@ -223,7 +223,7 @@ describe('the customer hears about their case', () => {
     expect(scenario).toMatch(/the customer is mailed that the case was received/);
     expect(scenario).toMatch(/the internal note is mailed to nobody/);
     expect(scenario).toMatch(/a case that came in by mail gets no automatic receipt/);
-    expect(read('scripts/staff-path/index.ts')).toMatch(/\[quoteByHand, invoiceByHand, invoiceForNewCustomer, contactToDeal, ticketByHand\]/);
+    expect(read('scripts/staff-path/index.ts')).toMatch(/\[quoteByHand, invoiceByHand, invoiceForNewCustomer, contactToDeal, ticketByHand, serviceFromDeal\]/);
   });
 });
 

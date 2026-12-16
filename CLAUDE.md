@@ -855,6 +855,15 @@ beside its payload, so an operator branches instead of guessing:
   KEEP lists carry them now; `resets-keep-platform-config` holds that the site
   reset keeps everything the sandbox wipe keeps. A new table a migration seeds
   with platform rows joins both lists in the same PR.
+- **A delivered service is invoiced (2026-12-15).** `mark_service_delivered
+  (p_subscription_id, p_delivered_on, p_start_billing)` starts the agreement's
+  billing from the delivery day; nobody sets `billing_enabled`.
+  `_contract_invoice_lines(contract, today)` is the ONE answer to what an
+  agreement is due for (one line per delivered service, one-off quote fees on
+  the first invoice), read by `generate_contract_invoice`,
+  `preview_contract_invoice` and both sweeps: a new reader asks it. The invoice
+  raises `contract.invoiced`, and the automation mails it once
+  (`send_contract_invoice`, stamp `invoices.emailed_at`).
 - **The customer hears about their case (2026-11-18).** A support case told
   its customer nothing: no receipt, and a staff reply was "in the portal",
   where a customer entered by hand has no account. Two automations run
@@ -1126,7 +1135,7 @@ To add a new template:
 - **UI components**: shadcn/ui in `src/components/ui/` — prefer these over custom implementations.
 - **Module contracts**: All cross-module data exchange uses the Zod schemas in `src/types/module-contracts.ts`.
 - **Tiptap editors**: Always use the shared `<AITiptapToolbar>` component — never build per-block AI toolbar variants.
-- **Admin surfaces (2026-12-12)**: content first, details on request. The middle is the record with ONE line of who/when under its title; tags, authors, dates, outline, history, links and Ask live in the right-hand `SidePanel` (`src/components/admin/side-panel/`), closed until opened; top right is always primary action · Share · panel toggle · `···` (delete last, never beside the primary); a list on the left shows each item once (labels filter, never group), search first (⌘K), and can be put away. Ask hands off to FlowChat, never its own AI call. Reference: the wiki (#1146). Rule and adoption checklist: **[docs/contributing/admin-surfaces.md](docs/contributing/admin-surfaces.md)**.
+- **Admin surfaces (2026-12-12)**: content first, details on request. The middle is the record with ONE line of who/when under its title; tags, authors, dates, outline, history, links and Ask live in the right-hand `SidePanel` (`src/components/admin/side-panel/`), closed until opened; top right is always primary action · Share · panel toggle · `···` (delete last, never beside the primary) — on the contact (2026-12-14) the `···` moved to the record's name in the breadcrumb (`RecordTitleMenu`) and the record has two panels, Activity (what happens) and the side panel (what we know); a list on the left shows each item once (labels filter, never group), search first (⌘K), and can be put away. Ask hands off to FlowChat, never its own AI call. Reference: the wiki (#1146). Rule and adoption checklist: **[docs/contributing/admin-surfaces.md](docs/contributing/admin-surfaces.md)**.
 
 ## Source Layout
 

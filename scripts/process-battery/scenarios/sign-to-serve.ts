@@ -74,6 +74,12 @@ async function run(s: Scenario): Promise<void> {
     items: [{ description: `Fiber 1000/1000 ${s.tag}`, quantity: 1, unit_price_cents: 1_000_000, tax_rate_pct: 25 }],
   });
   const quoteId = s.idOf(quote, 'quote');
+  // The deal behind the quote (2026-12-16): the signed agreement is what wins it.
+  const dealLead = (await s.one<{ lead_id: string | null }>('select lead_id from quotes where id = $1', [quoteId]))?.lead_id
+    ?? s.idOf(await s.must('the customer is a contact', 'add_lead', { email: customerEmail, name: customerName, source: 'manual' }), 'lead');
+  const dealId = s.idOf(await s.must('with a deal being worked', 'manage_deal', {
+    action: 'create', lead_id: dealLead, stage: 'negotiation', value_cents: 24_000_000, notes: `battery sign-to-serve ${s.tag}` }), 'deal');
+  await s.sql('update quotes set deal_id = $1 where id = $2', [dealId, quoteId]);
 
   await s.mustRefuse('an agreement with no text is refused', 'manage_contract',
     { action: 'create', counterparty_name: customerName, title: `Battery tomt ${s.tag}` }, /empty contract|template_id|body/i);
@@ -192,6 +198,43 @@ async function run(s: Scenario): Promise<void> {
   s.equal('the refused send leaves it a draft',
     (await s.one<{ status: string }>('select status from contracts where id = $1', [probeId]))?.status, 'draft');
 
+  // ── What the agreement asks for ───────────────────────────────────────────
+  // FINDING 2026-12-16 (optic): a draft read "[KUNDENS ORGNR]" and "[KUNDENS ADRESS]", and nothing had asked for
+  // either. The seller typed them into the text; the company still had none, so the next agreement asked again.
+  const partyName = `Battery Part AB ${s.tag}`;
+  const partyId = s.idOf(await s.must('a customer company has neither org number nor address', 'manage_company', { action: 'create', name: partyName }), 'company');
+  const placeName = `Battery leveransplats ${s.tag}`;
+  await s.must('an appendix prints the customer\'s address', 'manage_contract_template', {
+    action: 'create', name: placeName, contract_type: 'other', language: 'sv', body_markdown: '# Leveransplats\n\nTjänsten levereras till {{counterparty.address}}.' });
+  const partyTpl = s.idOf(await s.must('an order prints the org number and brings the appendix', 'manage_contract_template', {
+    action: 'create', name: `Battery order med part ${s.tag}`, contract_type: 'service', language: 'sv', attached_templates: [placeName],
+    body_markdown: '# Order {{contract.number}}\n\nKund: {{counterparty.name}}, org.nr {{counterparty.org_number}}.' }), 'template');
+  const asks = async (company: string | null, name: string | null) => (await s.asService<{ a: { asks: string[]; company: { id: string } | null } }>(
+    'select public.contract_draft_asks($1, null, $2, $3) as a', [partyTpl, name, company]))[0]?.a;
+  const first = await asks(partyId, null);
+  s.check('before the draft, the question is both: what the texts print and the company lacks',
+    first?.asks.join() === 'org_number,address' && first.company?.id === partyId, JSON.stringify(first));
+  const bare = await s.must('drafted without them, the answer says what is left open', 'manage_contract', {
+    action: 'create', template_id: partyTpl, counterparty_name: partyName, title: `Order utan part ${s.tag}` });
+  s.check('the open values are named in the answer, not first when the send is refused',
+    [...((bare.undecided ?? []) as string[])].sort().join() === '[KUNDENS ADRESS],[KUNDENS ORGNR]' && /org_number/.test(String(bare.undecided_hint ?? '')), JSON.stringify({ u: bare.undecided, h: bare.undecided_hint }));
+  const asked = s.idOf(await s.must('drafted with what the person said', 'manage_contract', {
+    action: 'create', template_id: partyTpl, counterparty_name: partyName, title: `Order med part ${s.tag}`,
+    org_number: '556677-8899', counterparty_address: 'Storgatan 1, 111 22 Stockholm' }), 'contract');
+  const said = await s.one<{ body: string; appendix: string | null; company_id: string | null }>(
+    `select c.body_markdown as body, c.company_id, (select d.body_markdown from contract_documents d where d.contract_id = c.id limit 1) as appendix from contracts c where c.id = $1`, [asked]);
+  s.check('the text and its appendix carry them',
+    !!said && said.body.includes('org.nr 556677-8899.') && (said.appendix ?? '').includes('Storgatan 1, 111 22 Stockholm') && said.company_id === partyId, JSON.stringify(said).slice(0, 400));
+  s.equal('and the company keeps them',
+    (await s.one<{ v: string }>(`select org_number || '|' || address as v from companies where id = $1`, [partyId]))?.v, '556677-8899|Storgatan 1, 111 22 Stockholm');
+  s.equal('so the next draft asks for nothing', (await asks(partyId, null))?.asks.join(), '');
+  await s.must('another figure on a later draft', 'manage_contract', {
+    action: 'create', template_id: partyTpl, counterparty_name: partyName, title: `Order igen ${s.tag}`, org_number: '111111-1111', counterparty_address: 'Annan gata 2' });
+  s.equal('does not overwrite what the company has',
+    (await s.one<{ v: string }>(`select org_number || '|' || address as v from companies where id = $1`, [partyId]))?.v, '556677-8899|Storgatan 1, 111 22 Stockholm');
+  const person = await asks(null, `Privatperson ${s.tag}`);
+  s.check('a contact without a company is asked too, with no company to keep it on', person?.asks.join() === 'org_number,address' && person.company === null, JSON.stringify(person));
+
   // ── Documents that always follow ──────────────────────────────────────────
   // Optic's order (2026-12-15) says the general terms are part of it; nothing attached them, and nothing noticed.
   const termsName = `Battery allmänna villkor 2026 ${s.tag}`;
@@ -260,6 +303,22 @@ async function run(s: Scenario): Promise<void> {
 
   const active = await s.one<{ status: string; signed_at: string | null; signer_email: string }>('select status, signed_at::text, signer_email from contracts where id = $1', [contractId]);
   s.check('the agreement is active, signed by the customer', active?.status === 'active' && active.signed_at != null && active.signer_email === customerEmail, JSON.stringify(active));
+  // FINDING 2026-12-16: the customer signed and the deal stayed in Negotiation until somebody dragged it.
+  const wonDeal = await s.one<{ stage: string; value_source: string; value_quote_id: string | null; closed: boolean; n: number; reason: string | null; contact: string }>(
+    `select d.stage::text as stage, d.value_source, d.value_quote_id, d.closed_at is not null as closed, jsonb_array_length(d.line_items) as n,
+            (select h.reason from deal_history h where h.deal_id = d.id and h.field = 'stage' order by h.changed_at desc limit 1) as reason,
+            (select l.status::text from leads l where l.id = d.lead_id) as contact
+       from deals d where d.id = $1`, [dealId]);
+  s.equal('the signature won the deal: Won, closed, its figures the signed quote\'s line', `${wonDeal?.stage}|${wonDeal?.value_source}|${wonDeal?.value_quote_id}|${wonDeal?.closed}|${wonDeal?.n}`, `closed_won|signed|${quoteId}|true|1`);
+  s.check('the history says which agreement', /^Agreement .+ was signed\.$/.test(wonDeal?.reason ?? ''), String(wonDeal?.reason));
+  s.equal('and the contact is a customer', wonDeal?.contact, 'customer');
+  // FINDING 2026-12-17: the deal listed its quotes and nothing after them; the agreement, the service and what was next were on three other pages.
+  const hub = await s.must('the deal is read', 'manage_deal', { action: 'get', deal_id: dealId });
+  const hubNext = (hub.next_step ?? {}) as { step?: string; contract_id?: string; waiting?: number };
+  s.check('the deal says what is next after the signature, from the same facts',
+    hubNext.contract_id === contractId && (hubNext.step === 'deliver' ? Number(hubNext.waiting) >= 1 : hubNext.step === 'invoicing' || hubNext.step === 'none'), JSON.stringify(hubNext));
+  s.equal('and lists its quote and its agreement',
+    `${((hub.quotes ?? []) as Array<{ id: string }>).some((q) => q.id === quoteId)}|${((hub.agreements ?? []) as Array<{ id: string; status: string }>).find((c) => c.id === contractId)?.status}`, 'true|active');
   const sig = await s.sql<{ action: string; content_hash: string }>('select action, content_hash from contract_signatures where contract_id = $1', [contractId]);
   s.equal('one signature is on record', sig.map((r) => r.action).join(), 'accept');
   s.equal('its content hash covers title, body, value, version AND the appendix', sig[0]?.content_hash, expectedHash);
@@ -415,6 +474,20 @@ async function run(s: Scenario): Promise<void> {
   const today = (await s.one<{ d: string }>('select public.platform_today()::text as d'))?.d ?? '';
   s.equal('and the agreement is invoiced from today', `${started.billing}/${started.next_invoice_date}`, `started/${today}`);
   s.equal('one is delivered, the other is still on its way', (await s.sql<{ st: string }>('select status::text as st from subscriptions where contract_id = $1 order by contract_line', [twoOrder])).map((x) => x.st).join('/'), 'active/provisioning');
+  // FINDING 2026-12-17: the customer's first word about a delivery was the invoice.
+  await s.pulse('event-dispatcher', async () => !!(await s.mail(contactEmail, 'Delivered:')));
+  const delivery = await s.mail(contactEmail, 'Delivered:');
+  s.check('the customer is told that the service is delivered, in the order\'s language',
+    delivery?.count === 1 && delivery.subject === `Delivered: Battery Access ${s.tag} – Dedicated` && /is delivered as of/.test(delivery.html) && /invoiced from that day/.test(delivery.html),
+    delivery ? `${delivery.count} mails, last "${delivery.subject}"` : `no delivery notice to ${contactEmail}`);
+  const toldTwice = await s.must('telling them again', 'send_service_delivered', { subscription_id: services[0]?.id });
+  s.equal('sends nothing', `${toldTwice.skipped}/${(await s.mail(contactEmail, 'Delivered:'))?.count}`, 'already_told/1');
+  await s.sql('update subscriptions set delivery_notice_sent_at = null, delivered_on = public.platform_today() - 10 where id = $1', [services[0]?.id]);
+  const hindsight = await s.must('a delivery day entered ten days back', 'send_service_delivered', { subscription_id: services[0]?.id });
+  s.equal('is not news to the customer', `${hindsight.skipped}/${(await s.mail(contactEmail, 'Delivered:'))?.count}`, 'delivered_long_ago/1');
+  await s.sql('update subscriptions set delivery_notice_sent_at = now(), delivered_on = public.platform_today() where id = $1', [services[0]?.id]);
+  const waits = await s.must('a service that is not delivered', 'send_service_delivered', { subscription_id: services[1]?.id });
+  s.equal('is not announced', waits.skipped, 'not_delivered');
   await s.sql('update contracts set company_id = $2 where id = $1', [twoOrder, s.idOf(await s.must('the customer is a company', 'manage_company', {
     action: 'create', name: `Battery Två AB ${s.tag}`, org_number: '556677-8899' }), 'company')]);
   type Line = { description: string; total_cents: number };
@@ -435,6 +508,40 @@ async function run(s: Scenario): Promise<void> {
   s.check('the customer is e-mailed the invoice, with a link to it', !!invoiceMail?.links.some((l) => /\/invoice\/[A-Za-z0-9]+/.test(l)), JSON.stringify(invoiceMail?.links ?? 'no mail'));
   const askedAgain = await s.must('asking for the mail again', 'send_contract_invoice', { invoice_id: firstInvoice.invoice_id });
   s.equal('sends nothing', `${askedAgain.skipped}/${(await s.mail(contactEmail, number))?.count}`, 'already_mailed/1');
+
+  // FINDING 2026-12-17: the agreement's switch "Send payment reminders" was read by a loop no schedule called. Nobody was ever reminded.
+  type Due = { invoice_number: string; offset_days: number; days_from_due: number; recipient: string };
+  type Sent = { invoice_number: string; sent: boolean; error?: string };
+  const invoiceId = String(firstInvoice.invoice_id);
+  const dueNow = async () => (((await s.must('which reminders are due', 'send_contract_invoice_reminders', { dry_run: true })).due ?? []) as Due[]).find((d) => d.invoice_number === number);
+  s.equal('a new agreement reminds 7 and 14 days after the due date',
+    (await s.one<{ plan: string }>(`select array_to_string(billing_reminder_offsets, ',') as plan from contracts where id = $1`, [twoOrder]))?.plan, '7,14');
+  s.check('an invoice that is not due is not reminded', !(await dueNow()), JSON.stringify(await dueNow()));
+  await s.sql('update invoices set due_date = public.platform_today() - 7 where id = $1', [invoiceId]);
+  const due7 = await dueNow();
+  s.equal('seven days after the due date it is due for its first reminder', `${due7?.offset_days}/${due7?.days_from_due}/${due7?.recipient}`, `7/7/${contactEmail}`);
+  const run = await s.must('the morning run sends the reminders', 'send_contract_invoice_reminders', {});
+  const reminded = ((run.results ?? []) as Sent[]).find((x) => x.invoice_number === number);
+  s.check('the customer is reminded', reminded?.sent === true, JSON.stringify(reminded ?? run));
+  const reminder = await s.mail(contactEmail, number);
+  s.check('with the reminder mail and the link to the invoice', reminder?.count === 2 && /^(Reminder|Påminnelse)/.test(reminder.subject) && reminder.links.some((l) => /\/invoice\/[A-Za-z0-9]+/.test(l)),
+    `${reminder?.count} mails, last "${reminder?.subject}"`);
+  s.equal('the ledger says it went', (await s.one<{ st: string }>('select string_agg(offset_days || \':\' || status, \',\') as st from contract_invoice_reminders where invoice_id = $1', [invoiceId]))?.st, '7:sent');
+  const rerun = await s.must('a second run the same morning', 'send_contract_invoice_reminders', {});
+  s.check('reminds nobody twice', !((rerun.results ?? []) as Sent[]).some((x) => x.invoice_number === number) && (await s.mail(contactEmail, number))?.count === 2, JSON.stringify(rerun.results));
+  await s.sql('update invoices set due_date = public.platform_today() - 14 where id = $1', [invoiceId]);
+  s.check('the next day of the plan waits: nobody is reminded twice within two days', !(await dueNow()), JSON.stringify(await dueNow()));
+  await s.sql(`update audit_logs set created_at = now() - interval '3 days' where entity_type = 'invoice' and entity_id::text = $1 and action = 'invoice.reminder_sent'`, [invoiceId]);
+  s.equal('then the second reminder is due', (await dueNow())?.offset_days, 14);
+  await s.must('the agreement\'s reminders are switched off', 'manage_contract', { action: 'update', contract_id: twoOrder, billing_reminders_enabled: false });
+  s.check('and its invoice is not reminded', !(await dueNow()), JSON.stringify(await dueNow()));
+  await s.must('…and on again, with a plan of its own', 'manage_contract', { action: 'update', contract_id: twoOrder, billing_reminders_enabled: true, billing_reminder_offsets: [12, 20] });
+  // The invoice is 14 days late: day 12 of this plan came two days ago, inside the three days a missed morning is made up for.
+  s.equal('the plan is the agreement\'s: twelve days after', (await dueNow())?.offset_days, 12);
+  await s.sql('update invoices set due_date = public.platform_today() - 60 where id = $1', [invoiceId]);
+  s.check('a day that passed long ago is never reminded in hindsight', !(await dueNow()), JSON.stringify(await dueNow()));
+  await s.sql(`update invoices set due_date = public.platform_today() + 30 where id = $1`, [invoiceId]);
+  await s.sql(`update contracts set billing_reminder_offsets = '{7,14}' where id = $1`, [twoOrder]);
   const joined = await s.must('the second is delivered', 'mark_service_delivered', { p_subscription_id: services[1]?.id });
   s.equal('it joins the next invoice', `${joined.billing}/${joined.next_invoice_date}`, `joins/${firstInvoice.next_invoice_date}`);
   // The next period, a month early: the two services, the second also for the days it had already.

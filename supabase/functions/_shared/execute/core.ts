@@ -369,7 +369,6 @@ const INTERNAL_HANDLERS: Record<string, InternalHandler> = {
   'internal:sync_ad_metrics': ({ supabase, args, supabaseUrl, serviceKey }) => executeSyncAdMetrics(supabase, args, supabaseUrl, serviceKey),
   'internal:competitor_monitor': ({ supabase, args, supabaseUrl, serviceKey }) => executeCompetitorMonitor(supabase, args, supabaseUrl, serviceKey),
   'internal:invoice_from_timesheets': ({ supabase, args }) => executeInvoiceFromTimesheets(supabase, args),
-  'internal:send_dunning_reminders': ({ supabase, args, supabaseUrl, serviceKey }) => executeSendDunningReminders(supabase, args, supabaseUrl, serviceKey),
 };
 
 // read_sie_file — bytes, never a string. SIE 4 is specified as IBM CP437 and
@@ -8919,9 +8918,17 @@ async function executeDealsAction(
       const hasLines = Array.isArray(current.line_items) && current.line_items.length > 0;
       if ((given.lines || given.term !== undefined) && current.value_source !== 'estimate') {
         return {
-          error: `This deal's lines and term follow its quote (value_source: ${current.value_source}).`,
+          error: current.value_quote_id
+            ? `This deal's lines and term follow its quote (value_source: ${current.value_source}).`
+            : current.value_source === 'signed'
+              ? `This deal's lines and term are what the customer signed (value_source: ${current.value_source}).`
+              : `This deal's lines and term are what the customer was sent to sign (value_source: ${current.value_source}).`,
           code: 'INVALID_INPUT', retryable: false,
-          hint: `Change the quote instead (manage_quote, quote_id ${current.value_quote_id}); the deal follows what the customer was sent. A rejected or expired quote makes the deal an estimate again.`,
+          hint: current.value_quote_id
+            ? `Change the quote instead (manage_quote, quote_id ${current.value_quote_id}); the deal follows what the customer was sent. A rejected or expired quote makes the deal an estimate again.`
+            : current.value_source === 'signed'
+              ? 'The agreement was drafted straight from this deal and is signed. A change of what is sold is a new deal, or a new agreement on this one.'
+              : 'An agreement drafted straight from this deal is out for signature (the deal\'s next_step names it). The customer is reading these lines: a declined or withdrawn agreement makes the deal an estimate again, and then its lines can be changed.',
         };
       }
       if (hasLines && !given.lines && (rest.value_cents !== undefined || rest.product_id !== undefined)) {
@@ -11326,13 +11333,19 @@ async function executeLeadPipelineReview(
   let forecast: Record<string, unknown> | null = null;
   const { data: deals, error: dealsError } = await supabase
     .from('deals')
-    .select('value_cents, stage_id, pipeline_stages(key, probability, is_won, is_lost)')
+    .select('value_cents, value_source, stage_id, pipeline_stages(key, probability, is_won, is_lost)')
     .not('stage_id', 'is', null);
   if (!dealsError && deals) {
     let weighted = 0;
     let openTotal = 0;
     let wonTotal = 0;
     const byStage: Record<string, { count: number; total_cents: number; weighted_cents: number; probability: number | null }> = {};
+    // Of the OPEN pipeline: what customers have in hand (a sent quote, an
+    // agreement out for signature) and what is the sellers' own estimate.
+    const bySource = {
+      quoted: { count: 0, total_cents: 0, weighted_cents: 0 },
+      estimate: { count: 0, total_cents: 0, weighted_cents: 0 },
+    };
     for (const d of deals as any[]) {
       const s = d.pipeline_stages;
       if (!s || s.is_lost) continue;
@@ -11340,7 +11353,14 @@ async function executeLeadPipelineReview(
       const prob = s.probability == null ? null : Number(s.probability);
       const w = prob == null ? value : Math.round(value * prob / 100);
       weighted += w;
-      if (s.is_won) wonTotal += value; else openTotal += value;
+      if (s.is_won) wonTotal += value;
+      else {
+        openTotal += value;
+        const side = d.value_source === 'quoted' || d.value_source === 'signed' ? bySource.quoted : bySource.estimate;
+        side.count += 1;
+        side.total_cents += value;
+        side.weighted_cents += w;
+      }
       const key = s.key ?? 'unknown';
       byStage[key] ??= { count: 0, total_cents: 0, weighted_cents: 0, probability: prob };
       byStage[key].count += 1;
@@ -11352,6 +11372,7 @@ async function executeLeadPipelineReview(
       open_pipeline_cents: openTotal,
       won_cents: wonTotal,
       by_stage: byStage,
+      open_by_source: bySource,
     };
     if (openTotal > 0) {
       suggestions.push(`Weighted deal forecast: ${(weighted / 100).toFixed(0)} (open pipeline ${(openTotal / 100).toFixed(0)}).`);
@@ -16422,8 +16443,23 @@ async function executeDbAction(
           // an agent-drafted contract rendered the placeholder "[PRISER ENLIGT ACCEPTERAD OFFERT]".
           // org_number and counterparty_address are the customer's: written into the text
           // and kept on the company where it had none (2026-12-16).
-          for (const k of ['title', 'start_date', 'end_date', 'value_cents', 'currency', 'quote_id', 'company_id', 'org_number', 'counterparty_address']) {
+          // deal_id without quote_id drafts the agreement straight from the deal: its lines are
+          // the price table, the recurring fee and the services (2026-12-17).
+          // billing_interval(_count) is said in the text too ({{billing_interval}}): it wins over the quote there as it does on the row.
+          for (const k of ['title', 'start_date', 'end_date', 'value_cents', 'currency', 'quote_id', 'deal_id', 'company_id', 'org_number', 'counterparty_address', 'billing_interval', 'billing_interval_count']) {
             if (a[k] !== undefined) overrides[k] = a[k];
+          }
+          if (a.deal_id && !a.quote_id) {
+            const { data: d, error: dErr } = await supabase.from('deals').select('id, line_items').eq('id', a.deal_id).maybeSingle();
+            if (dErr) throw new Error(`Read deal failed: ${dErr.message}`);
+            if (!d) return { found: false, error: `Deal ${a.deal_id} not found` };
+            if (!Array.isArray(d.line_items) || d.line_items.length === 0) {
+              return {
+                error: 'This deal has no lines: there is nothing for the agreement to price, bill or deliver.',
+                code: 'INVALID_INPUT', retryable: true,
+                hint: 'Say what is sold first (manage_deal update, line_items: [{description, qty, unit_price_cents, recurrence, product_id?}] and term_months), then draft the agreement again. Or draft it from a quote (quote_id).',
+              };
+            }
           }
           // The agreement is in the quote's currency: its price table is.
           if (a.quote_id && !a.currency) {
@@ -16491,7 +16527,7 @@ async function executeDbAction(
         };
         // Recurring-billing config (lets an agent enable generate_contract_invoice; the
         // billing_* columns were previously unreachable via the skill — QA 2026-07-10).
-        for (const k of [...CONTRACT_BILLING_FIELDS, 'quote_id']) {
+        for (const k of [...CONTRACT_BILLING_FIELDS, 'quote_id', 'deal_id']) {
           if (a[k] !== undefined) insertData[k] = a[k];
         }
         const { data, error } = await supabase.from('contracts').insert(insertData)
@@ -21203,77 +21239,6 @@ async function executeInvoiceFromTimesheets(
   const rows = data || [];
   return { project_id: projectId, period, start_date: start, end_date: end,
     invoices_created: rows.length, invoices: rows };
-}
-
-/**
- * Dunning: the RPC decides which invoices are due for which step and records the reminder as
- * PENDING. This hands every pending reminder to the mail rail (comms-send invoice_email,
- * reminder) and writes what happened — `sent`, or `failed` with the reason. It used to be the
- * RPC alone, which logged `sent` while nothing was sent and nothing read the table.
- */
-async function executeSendDunningReminders(
-  supabase: SupabaseClient,
-  args: Record<string, unknown>,
-  supabaseUrl: string,
-  serviceKey: string,
-): Promise<unknown> {
-  const dryRun = (args as { dry_run?: boolean; p_dry_run?: boolean }).dry_run ?? (args as { p_dry_run?: boolean }).p_dry_run ?? false;
-  const { data: due, error: dueErr } = await supabase.rpc('send_dunning_reminders', { p_dry_run: dryRun });
-  if (dueErr) return { error: `send_dunning_reminders failed: ${dueErr.message}`, status: 'failed' };
-  if (dryRun) return { dry_run: true, due: due ?? [], count: (due ?? []).length };
-
-  let origin = Deno.env.get('PUBLIC_SITE_URL') || '';
-  if (!origin) {
-    const { data: general, error: generalErr } = await supabase.from('site_settings').select('value').eq('key', 'general').maybeSingle();
-    if (generalErr) return { error: `Could not read the site settings: ${generalErr.message}`, status: 'failed' };
-    const v = (general?.value ?? {}) as Record<string, string | undefined>;
-    origin = v.siteUrl || v.site_url || v.public_url || v.publicUrl || '';
-  }
-  origin = origin.replace(/\/$/, '');
-
-  // Everything that is pending — also what an earlier run (or the cron calling the RPC
-  // directly) left behind.
-  const { data: pending, error: pendingErr } = await supabase.from('invoice_dunning_actions')
-    .select('id, invoice_id, step_name, recipient_email, invoices!inner(invoice_number, public_token, status)')
-    .eq('action_type', 'email').eq('status', 'pending').order('created_at', { ascending: true }).limit(200);
-  if (pendingErr) return { error: `Could not read the pending reminders: ${pendingErr.message}`, status: 'failed' };
-
-  const results: Array<{ invoice_number: string | null; step: string; sent: boolean; error?: string }> = [];
-  for (const row of (pending ?? []) as Array<{ id: string; invoice_id: string; step_name: string; recipient_email: string | null; invoices: { invoice_number: string | null; public_token: string | null; status: string } }>) {
-    let sent = false;
-    let reason: string | undefined;
-    if (['paid', 'cancelled', 'void'].includes(String(row.invoices.status))) {
-      reason = `invoice is ${row.invoices.status} — no reminder needed`;
-    } else if (!origin) {
-      reason = 'Public Site URL is not configured (Admin → Site Settings → General) — no link could be built';
-    } else if (!row.invoices.public_token) {
-      reason = 'invoice has no public link (public_token)';
-    } else {
-      try {
-        const res = await fetch(`${supabaseUrl}/functions/v1/comms-send`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${serviceKey}` },
-          body: JSON.stringify({ kind: 'invoice_email', invoice_id: row.invoice_id, public_url: `${origin}/invoice/${row.invoices.public_token}`, reminder: true }),
-        });
-        const body = await res.json().catch(() => ({}));
-        sent = res.ok && (body as { success?: boolean }).success === true;
-        if (!sent) reason = String((body as { error?: string }).error ?? `comms-send answered ${res.status}`);
-      } catch (e) {
-        reason = (e as Error).message;
-      }
-    }
-    const { error: markErr } = await supabase.from('invoice_dunning_actions')
-      .update({ status: sent ? 'sent' : 'failed', error_message: sent ? null : reason ?? null, executed_at: new Date().toISOString() })
-      .eq('id', row.id);
-    if (markErr) reason = `${reason ? `${reason}; ` : ''}and the outcome could not be recorded: ${markErr.message}`;
-    results.push({ invoice_number: row.invoices.invoice_number, step: row.step_name, sent, ...(reason ? { error: reason } : {}) });
-  }
-  return {
-    due: (due ?? []).length,
-    reminders_sent: results.filter((r) => r.sent).length,
-    reminders_failed: results.filter((r) => !r.sent).length,
-    results,
-  };
 }
 
 async function executeReplyToTicketViaEmail(

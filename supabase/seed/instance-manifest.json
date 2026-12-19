@@ -3,8 +3,8 @@
   "schema_version": 1,
   "layers": {
     "schema": {
-      "migration_head": "20261217120000",
-      "migrations_count": 822,
+      "migration_head": "20261218100000",
+      "migrations_count": 831,
       "migrations": [
         {
           "version": "00000000000000",
@@ -3293,19 +3293,55 @@
         {
           "version": "20261217120000",
           "name": "tjansten-ar-levererad"
+        },
+        {
+          "version": "20261217130000",
+          "name": "avtalet-direkt-fran-affaren"
+        },
+        {
+          "version": "20261217140000",
+          "name": "pipelinen-sager-vad-kunden-fatt"
+        },
+        {
+          "version": "20261217140001",
+          "name": "agentens-arbete-pa-en-bokning"
+        },
+        {
+          "version": "20261217150000",
+          "name": "offertraden-prissatts-utan-moms"
+        },
+        {
+          "version": "20261217160000",
+          "name": "fakturan-utan-avtal-paminns"
+        },
+        {
+          "version": "20261217170000",
+          "name": "aldersrapporten-utan-datum-ar-idag"
+        },
+        {
+          "version": "20261217180000",
+          "name": "ordern-tar-med-sig-sina-rader"
+        },
+        {
+          "version": "20261217200000",
+          "name": "ordern-foljer-sina-produkter"
+        },
+        {
+          "version": "20261218100000",
+          "name": "se-eller-hantera"
         }
       ]
     },
     "skills": {
-      "seed_hash": "sha256:84ce711121e64c6589e03ce6b63840feb225aa7ed5d9f7b343472854d600fabe",
+      "seed_hash": "sha256:8e350affe3077d02ec5837594bc5384fab6d9a94fe8cb5c3a1ede30853817f48",
       "skill_count": 695,
       "module_count": 69
     },
     "edge_functions": {
       "count": 76,
-      "shared_hash": "sha256:b6b6ae66d3aa72056b3066f3f94f7f063cf3ed722417f6744dfdf7301ebcb186",
+      "shared_hash": "sha256:b3b3395e516adb5a63206cf3565241258fbd99bd0d73fe3827ad53474e8cc102",
       "functions": {
-        "agent-execute": "sha256:65ecc2b576bb0b076ee54be77dbec756e99617a8b800ca0a990e4c59ad9ac0bd",
+        "agent-execute": "sha256:55914a5984db02fd99553cbb9246952ecb2b1e0e6cc892b68d44afc55ed7a5a2",
         "agent-operate": "sha256:4320e02dd3e6a0a1706b42dc1905b631c61e6a4cbe3556c701f474c278c89e1a",
         "ai-task": "sha256:ce3aacdef625bba758f4323da3e49104a1b94a3d3d77d800e89dacd0b803d65e",
         "automation-dispatcher": "sha256:d905660cd907c6f1ef5c7cac0a97ed44a4e4187ef4d5179089fa2714b2751443",
@@ -3313,13 +3349,13 @@
         "chat-completion": "sha256:0d5dcfb6134a52f19a6f3bb2cd55c95af4cfce054fea2fc9a63abf3acaeb36fa",
         "chat-stt": "sha256:ad801b9c3671e50787083aa7dc3524ed60f2fcfe34ae656a018a5b86515a452d",
         "check-secrets": "sha256:f902784792b71f22da5df6bbcf0069e27dfad9315a86e06460dd753ee7ab4b54",
-        "comms-send": "sha256:28a6a55de9d1987cf570db77b84e9c36f373a30c23e8dcf81be049a40eef2b3d",
+        "comms-send": "sha256:b15a8fc40e071f77d908e0a11e77641aaf10f0a94e2fa6d786e0b8df698ccc82",
         "composio-proxy": "sha256:6635c3a91cff990bed5a1e68f160c028e346c5c29d69935f496ac5af45f64b8d",
         "composio-webhook": "sha256:27f17b7198bfbab422931ef1c872da083299e095792e43b98b4154ec79c858ca",
         "consultant-match": "sha256:73a34fd5b974c44a2bfe54c42fc5b145a61710d8a9b45866d5a18cd21c44d2e7",
         "content-api": "sha256:fdefa5bea17c8e34446fac869a8ed0f59ec6187e44e7885f5b952f8594f321f1",
         "contract-billing-cron": "sha256:6ef2611f206df7e93c637997e6a834e69f74226c2b91e8a1fca057ba1a8900f9",
-        "contract-sign": "sha256:ba40689f02014d539da9ba43ae313c329ef57fe7530c0fead3cbe2f478417a47",
+        "contract-sign": "sha256:fa67258f4da45a2db256ea49ba372d4212927db5124e2d1540f388d9068a26f2",
         "create-checkout": "sha256:20631693230bc18a487641be4b8a5decb20107630d8ce260b0c96a46fa906c91",
         "create-invoice-payment": "sha256:a46c82e437303cc1311748da524fa750c4b0068d2ff7e7dc17e365443a51e166",
         "create-user": "sha256:9f6d84e3e07c734a17b261551e1ca825cf84f4238c74d510c9e23de8b3805a61",
@@ -3340,7 +3376,7 @@
         "flowpilot-heartbeat": "sha256:731078df0d6b46d9e93a338e1491fd03ecd44877fc892a16c018fb830a879c17",
         "flowpilot-lifecycle": "sha256:dfaa3e933957a65712d535071db0a4a7389de20418fb725a186039a462b22ee8",
         "gatewayapi-ingest": "sha256:d6f74c384f0baac936737762d330c470636502afcc9af418b1c43db26134e4fe",
-        "generate-invoice-pdf": "sha256:e339f734b02238e900c1a4160b9645e8e24867c2aaf03af7768b07dd62546312",
+        "generate-invoice-pdf": "sha256:b72e92bad7e36e33e111c01b953f46d1363eef42d50fadeffbf7da6e801104f1",
         "get-page": "sha256:3e42751911164c9d6c350b931a4e64a4824166a6bef8d02e526ad378c8f3921b",
         "gmail-oauth-callback": "sha256:b4a2f44055f3bf287d6ba357e96f4c8b808c2e95438940c8b231b5d346d5edb1",
         "instance-health": "sha256:a06c7ed31195db68ec6b780c95d4966f21f37ddda82827c7dcf454809a8c8543",

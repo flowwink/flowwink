@@ -50,6 +50,7 @@ flowchart TD
 | Opportunity | crm / deals | `manage_deal` — owner inherited from the lead (see [Ownership & coverage](../architecture/ownership-and-coverage.md)) |
 | Quote | quotes | `manage_quote`; accept-behavior dial decides the customer-facing language |
 | Contract | contracts | `manage_contract`, `list_contract_templates`; the quote's agreed lines land in the agreement's §4, its term in §5 |
+| Parts per product | contracts | `manage_contract_template` — `{{#product A, B}} … {{/product}}` keeps a part only when the deal has one of those products; a template with `products` (a product specification) is attached to every agreement on them, in the agreement's language where there is one |
 | Appendices | contracts | `manage_contract_appendix` — the numbered Bilagor the body references (a rendered appendix template, inline text or a file); the signature covers them, so a signed appendix can no longer be changed or removed — an amendment is a NEW appendix |
 | Send | contracts + email | `send_contract_for_signature` — issues the link AND mails the counterparty, answering `email_sent` / `email_error` (`email: false` only issues the link); `comms-send` handler `contract_email` (fragment wrapped in the operator's branded shell, `expects_reply: true`) |
 | Sign | contracts | `contract-sign` edge function — public token page, no login |
@@ -181,9 +182,10 @@ among order history and wishlists.
   open and stops the send until a person decides it.
 - ✅ The chain fires on signature; for a signed, active contract that has no
 - ✅ **Payment reminders go out (2026-12-17)** — the agreement's switch was read by a loop nothing scheduled. `claim_contract_invoice_reminders` is the rule (the agreement's plan, default 7 and 14 days after the due date; never a burst, never in hindsight, never twice within two days), `send_contract_invoice_reminders` the skill, and the automation "Payment reminders on agreement invoices" runs it every morning through the invoice mail rail.
+- ✅ **An agreement straight from the deal (2026-12-17)** — where the order is the offer, no quote is needed: `manage_contract create` with `deal_id` (or "Draft agreement" on the deal) copies the deal's lines to the agreement (`contracts.line_items`). The copy is the price table in the text, the recurring fee, one service per recurring line and the one-off fees on the first invoice — read through `_contract_agreed_lines`, which answers the quote's lines for an agreement on a quote. Sent moves the deal to Negotiation; signed wins it.
 - ✅ **The delivery phase says who is told what (2026-12-17)** — the business's notice of a signature names the services to deliver and links to the deal; a waiting service is marked delivered on the deal; `subscription.delivered` (a trigger on the row) runs the automation "Delivery notice to the customer" → `send_service_delivered`: once per service, in the agreement's language, never for a delivery day more than three days back.
   service, an agent runs `create_service_from_contract` (idempotent, one
-  service per recurring line of its quote; refuses an unsigned or terminated one).
+  service per recurring line it was signed with — its quote's, or its own from a deal; refuses an unsigned or terminated one).
 - Service **changes** (add a line mid-term) still go through the contract, not
   through `change_subscription` — proration applies to `provider='manual'` rows.
 - Portal opens on an overview (what waits for the customer, what they hold) with

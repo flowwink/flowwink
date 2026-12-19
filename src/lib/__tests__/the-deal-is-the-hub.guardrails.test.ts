@@ -66,7 +66,7 @@ describe('the deal page shows the chain', () => {
   const page = read('src/pages/admin/DealDetailPage.tsx');
 
   it('the card is in the middle of the deal, with the next step first', () => {
-    expect(page).toContain('<DealTrailCard dealId={deal.id} leadId={deal.lead_id} canEdit={isWriter} />');
+    expect(page).toMatch(/<DealTrailCard\s+dealId=\{deal\.id\}\s+leadId=\{deal\.lead_id\}\s+canEdit=\{isWriter\}/);
     expect(card.indexOf('data-testid="deal-next-step"')).toBeGreaterThan(0);
     expect(card.indexOf('data-testid="deal-next-step"')).toBeLessThan(card.indexOf('aria-label="Quotes"'));
     for (const part of ['Quotes', 'Agreement', 'Services', 'Invoices']) expect(card).toContain(`aria-label="${part}"`);
@@ -87,6 +87,10 @@ describe('the deal page shows the chain', () => {
     const quotePage = read('src/pages/admin/QuoteDetailPage.tsx');
     expect(quotePage).toContain("searchParams.get('draft') === 'agreement'");
     expect(quotePage).toMatch(/p\.delete\('draft'\)/);
+    // The dialog is prefilled from the form, so it opens when the form is seeded: opened on the quote's
+    // row alone (2026-12-17) it had no term, so the agreement had no dates and its services no commitment.
+    expect(quotePage).toContain('const formSeeded = loadedLineCount !== null;');
+    expect(quotePage).toMatch(/if \(!wantsAgreement \|\| quote\?\.status !== 'accepted' \|\| !formSeeded\) return;/);
   });
 });
 

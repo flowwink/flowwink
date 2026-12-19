@@ -999,6 +999,24 @@ beside its payload, so an operator branches instead of guessing:
   answers `due` and `held`), automation "Payment reminders on agreement
   invoices" every morning. A new sender of a reminder asks this rule; it never
   reads the plan itself (a guard discovers a second reader).
+- **An invoice with no agreement is reminded too (2026-12-17).** The rule
+  above became every invoice's: `claim_invoice_reminders(p_dry_run, p_limit,
+  p_scope)`. `agreement` is the agreement's switch and days;
+  `business` is the invoices of no agreement on the business's plan,
+  `site_settings.invoice_reminders { enabled, days }` — nothing stored is on,
+  7 and 14 days (`invoice_reminder_days()`; the browser reads it the same way,
+  `readInvoiceReminderSettings`). `claim_contract_invoice_reminders` asks it
+  with `agreement`. A subscription with a live dunning sequence is left to that
+  sequence. `send_dunning_reminders` is the business scope (`comms-send` kind
+  `payment_reminders`), run by the automation "Payment reminders on invoices";
+  the daily ladder (`send_dunning_reminders(boolean)` in SQL, one reminder per
+  overdue invoice per day) is dropped and `invoice_dunning_actions` is history.
+  The skill is `risk: 'low'` and declares no `reversible`: the call decides
+  nothing (the plan does), and an unattended run of a write declared
+  irreversible waits for a person — which would stop every morning's run. The
+  stakes are on the setting instead: `access: 'person'` in the catalogue, set
+  under Invoices → Aging Report. A new scheduled sender follows the same
+  split: the decision in a person's setting, the run low.
 - **The service is delivered (2026-12-17).** Between the signature and the
   invoice nobody was told anything. Delivery is an event of the row:
   `subscription.delivered`, raised by a trigger when a waiting service becomes
@@ -1012,6 +1030,45 @@ beside its payload, so an operator branches instead of guessing:
   deliver and links to the deal; a waiting service is marked delivered on the
   deal (`DealTrailCard`), and the dialog says what the customer is told only
   while that automation is on.
+- **An agreement straight from the deal (2026-12-17).** Prices, the recurring
+  fee, the services and the first invoice's one-off fees reached an agreement
+  only through a quote. An agreement knows its deal (`contracts.deal_id`,
+  given or its quote's), and one drafted from a deal with no quote takes a COPY
+  of the deal's lines (`contracts.line_items`, trigger
+  `a_contract_takes_its_deal`): the copy is what is offered and signed, so a
+  deal edited afterwards changes nothing. One reader says what an agreement's
+  agreed lines are — its quote's, else its own (`_contract_agreed_lines`,
+  `_contract_service_lines`); a new reader of an agreement's services or fees
+  asks it, never `_quote_service_lines` (a guard scans later migrations). The
+  price table has one writer (`_price_lines_text`): a quote's lines with the
+  quote's VAT sums, the agreement's own lines excluding VAT only. Sent for
+  signature moves the deal to Negotiation, signed wins it and makes the deal's
+  lines what was signed (`value_source: signed`, no `value_quote_id`).
+  `manage_contract create` takes `deal_id` and refuses a deal with no lines;
+  on the deal, "Draft agreement" stands beside "Create quote" while the deal
+  has lines and no quote was declined (`deal_trail` → `next.has_lines`).
+- **A quote line is priced without tax (2026-12-17).** A quote keeps its lines
+  in `quote_items` (an agent, a quote from a deal or a template) or in
+  `quotes.line_items` (the admin). A line's amount, wherever a customer reads
+  it, is quantity × unit price less its discount, BEFORE tax
+  (`line_subtotal_cents` for a table line) — `get_public_quote`,
+  `_shared/quote-lines.ts` (the mail, the signature). Tax is told once, in the
+  sums under the lines. Never show `quote_items.line_total_cents` on a line:
+  it carries the line's tax, and stood as 20 625 kr beside "1 × 16 500 kr".
+  A signature from this day is `sha256-quote-v4`; v3 covered the same but was
+  taken over the amount with tax for a table quote. Never recomputed.
+- **The pipeline says what the customer has in hand (2026-12-17).** A deal's
+  `value_source` is `quoted` when the customer has its figures: a sent or
+  accepted quote (`value_quote_id`), or — with no `value_quote_id` — an
+  agreement drafted straight from the deal that is out for signature; the
+  deal's lines are then the agreement's and are not edited on the deal.
+  `deal_follows_its_quote` is the one function that decides (live quote, else
+  that agreement, else `estimate`); a withdrawn, declined or deleted agreement
+  asks it again. The open pipeline is counted in two: "sent to customers" and
+  "estimated" on the deals page (`pipelineSide`, `useDealStats`), and
+  `forecast.open_by_source` in `lead_pipeline_review`. A new document a
+  customer can be sent joins that function, not a second source of the word
+  "quoted".
 - **The customer changes their own booking (2026-11-19).** The confirmation
   mail said "contact us"; there was no link, no page and no way to move a
   booking. A booking carries `manage_token`; the mail links to
@@ -1471,6 +1528,17 @@ managed-ledger lessons still apply to every fork's Supabase integration:
   A definer function that reads the service key (vault) and asks nobody who
   is calling carries no EXECUTE for a session — `qa:open-access` fails the
   night on one (2026-11-25, `dispatch_automation_event`).
+- **See or manage (2026-12-18).** A grant in `role_module_access` has a
+  level, `access_level` 'view' | 'manage'. `can_view_module()` answers reads
+  (any grant), `can_access_module()` writes (a 'manage' grant); admins pass
+  both. Read rules are derived, never written by hand:
+  `matrix_view_policies()` gives every policy asking `can_access_module` a
+  SELECT twin asking `can_view_module` — a migration that creates such a
+  policy calls it at its end (`see-or-manage` reads for it). The admin asks
+  `useModuleAccess()`: `canAccess` to show, `canManage` for a button that
+  changes something. A read function or edge surface asks the read question
+  (`requireServiceOrModule(…, "view")`). Sales views Invoicing: the customer
+  calls the salesperson about the invoice.
 - **An address is not a credential (2026-11-23).** A link about an e-mail
   address — unsubscribe, "manage my data" — carries `addressToken(email)`
   (`_shared/email/address-token.ts`, HMAC with the service key, derived and

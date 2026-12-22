@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { AdminLayout } from '@/components/admin/AdminLayout';
 import { AdminPageHeader } from '@/components/admin/AdminPageHeader';
 import { AdminPageContainer } from '@/components/admin/AdminPageContainer';
@@ -11,7 +12,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/switch';
-import { Plus, Package, Pencil, Trash2, Upload, Download } from 'lucide-react';
+import { Plus, Package, Pencil, Trash2, Upload, Download, Ruler } from 'lucide-react';
 import { useProducts, useUpdateProduct, useDeleteProduct, type Product } from '@/hooks/useProducts';
 import { useExportProducts, useImportProducts } from '@/hooks/useCsvImportExport';
 import { ProductDialog } from '@/components/admin/ProductDialog';
@@ -87,6 +88,12 @@ export default function ProductsPage() {
       <AdminPageContainer>
         <AdminPageHeader title="Products">
           <div className="flex items-center gap-2">
+            <Button variant="outline" size="sm" asChild>
+              <Link to="/admin/products/units">
+                <Ruler className="h-4 w-4 mr-2" />
+                Units
+              </Link>
+            </Button>
             <Button variant="outline" size="sm" onClick={() => setImportDialogOpen(true)}>
               <Upload className="h-4 w-4 mr-2" />
               Import
@@ -177,7 +184,10 @@ export default function ProductsPage() {
                   )}
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-3">
-                      <h3 className="font-medium truncate">{product.name}</h3>
+                      <h3 className="font-medium truncate">
+                        {/* The product has a page of its own (ProductRecordPage). */}
+                        <Link to={`/admin/products/${product.id}`} className="hover:underline">{product.name}</Link>
+                      </h3>
                       <Badge variant={product.type === 'recurring' ? 'secondary' : 'outline'}>
                         {product.type === 'recurring' ? 'Recurring' : 'One-time'}
                       </Badge>

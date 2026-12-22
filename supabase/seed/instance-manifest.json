@@ -3,8 +3,8 @@
   "schema_version": 1,
   "layers": {
     "schema": {
-      "migration_head": "20261218100000",
-      "migrations_count": 831,
+      "migration_head": "20261221130000",
+      "migrations_count": 843,
       "migrations": [
         {
           "version": "00000000000000",
@@ -3329,19 +3329,67 @@
         {
           "version": "20261218100000",
           "name": "se-eller-hantera"
+        },
+        {
+          "version": "20261219150000",
+          "name": "avtalet-vet-vem-det-ar-med"
+        },
+        {
+          "version": "20261219150224",
+          "name": "agentens-arbete-pa-en-retur"
+        },
+        {
+          "version": "20261219160000",
+          "name": "agentens-arbete-pa-tjanst-och-produkt"
+        },
+        {
+          "version": "20261219170000",
+          "name": "agentens-arbete-i-ett-projekt"
+        },
+        {
+          "version": "20261219200000",
+          "name": "projektets-andringar-far-namnen"
+        },
+        {
+          "version": "20261220090000",
+          "name": "agentens-arbete-pa-en-serviceorder"
+        },
+        {
+          "version": "20261220170000",
+          "name": "leveransuppgifter"
+        },
+        {
+          "version": "20261220210000",
+          "name": "leveransfalten-pa-kundens-sprak"
+        },
+        {
+          "version": "20261220230000",
+          "name": "mallens-versioner"
+        },
+        {
+          "version": "20261221090000",
+          "name": "bilagan-namner-avtalet-med-token"
+        },
+        {
+          "version": "20261221120000",
+          "name": "sidan-dokumenten-skrivs-ut-pa"
+        },
+        {
+          "version": "20261221130000",
+          "name": "en-person-styr-agenten"
         }
       ]
     },
     "skills": {
-      "seed_hash": "sha256:8e350affe3077d02ec5837594bc5384fab6d9a94fe8cb5c3a1ede30853817f48",
-      "skill_count": 695,
+      "seed_hash": "sha256:52138740e03c83bc2315f3e1f840762286ee1416b9a78c5cae0ecda9e9aa9551",
+      "skill_count": 698,
       "module_count": 69
     },
     "edge_functions": {
       "count": 76,
-      "shared_hash": "sha256:b3b3395e516adb5a63206cf3565241258fbd99bd0d73fe3827ad53474e8cc102",
+      "shared_hash": "sha256:057386901641668e8d6fbc08e7b855b69e810c98e94b4f1bbeb87c261378021d",
       "functions": {
-        "agent-execute": "sha256:55914a5984db02fd99553cbb9246952ecb2b1e0e6cc892b68d44afc55ed7a5a2",
+        "agent-execute": "sha256:08290f22a2597029656120436ad6be479a7a67a4bf8f856934120392abbed182",
         "agent-operate": "sha256:4320e02dd3e6a0a1706b42dc1905b631c61e6a4cbe3556c701f474c278c89e1a",
         "ai-task": "sha256:ce3aacdef625bba758f4323da3e49104a1b94a3d3d77d800e89dacd0b803d65e",
         "automation-dispatcher": "sha256:d905660cd907c6f1ef5c7cac0a97ed44a4e4187ef4d5179089fa2714b2751443",
@@ -3376,7 +3424,7 @@
         "flowpilot-heartbeat": "sha256:731078df0d6b46d9e93a338e1491fd03ecd44877fc892a16c018fb830a879c17",
         "flowpilot-lifecycle": "sha256:dfaa3e933957a65712d535071db0a4a7389de20418fb725a186039a462b22ee8",
         "gatewayapi-ingest": "sha256:d6f74c384f0baac936737762d330c470636502afcc9af418b1c43db26134e4fe",
-        "generate-invoice-pdf": "sha256:b72e92bad7e36e33e111c01b953f46d1363eef42d50fadeffbf7da6e801104f1",
+        "generate-invoice-pdf": "sha256:18de7ef64ad4d70e18182fb7bbc413cc8b25caaefba821e71e7b926fe5fd3007",
         "get-page": "sha256:3e42751911164c9d6c350b931a4e64a4824166a6bef8d02e526ad378c8f3921b",
         "gmail-oauth-callback": "sha256:b4a2f44055f3bf287d6ba357e96f4c8b808c2e95438940c8b231b5d346d5edb1",
         "instance-health": "sha256:a06c7ed31195db68ec6b780c95d4966f21f37ddda82827c7dcf454809a8c8543",
@@ -3396,7 +3444,7 @@
         "quote-pay": "sha256:eac676922cee4e9ebe19650afd1ec708a48c2b3efd8d56d0f77654d21a272c00",
         "quote-sign": "sha256:8646df6ba02722c2601b161416fe242d0c37423993ffd8446473b3f84d6e2234",
         "run-autonomy-tests": "sha256:53426062cbb9c3c6963f6c807c77176ca89f56aea35b7bfab3e84e4dff087cd2",
-        "run-platform-tests": "sha256:2bfa9e94ba1ba4e5bf717c4b1fcdc037121d07c4c9cb811d4b1e11057b411d43",
+        "run-platform-tests": "sha256:dfd28a7326eec6733365da22dab85b9e5955d24cc2c25bbfe47215f7def34125",
         "score-visitor-intent": "sha256:738f28de67a80a134e6f6c9402ecbe6bf544614e2be2a9302d0ba9825c139c89",
         "send-webhook": "sha256:74cc6afea0a1395dd562aaa2667c9daf9ed8c7dabf8768c59f88836cf89b44bc",
         "setup-database": "sha256:8073c508db4d8dcb71fa9949b06a50068125c4a3e86d6d5c33334840bf4f91da",

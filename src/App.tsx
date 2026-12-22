@@ -166,6 +166,9 @@ const TicketsPage = lazy(() => import("./pages/admin/TicketsPage"));
 const TicketDetailPage = lazy(() => import("./pages/admin/TicketDetailPage"));
 const OrderDetailPage = lazy(() => import("./pages/admin/OrderDetailPage"));
 const BookingDetailPage = lazy(() => import("./pages/admin/BookingDetailPage"));
+const ServiceDetailPage = lazy(() => import("./pages/admin/ServiceDetailPage"));
+const ProductRecordPage = lazy(() => import("./pages/admin/ProductRecordPage"));
+const ServiceOrderDetailPage = lazy(() => import("./pages/admin/ServiceOrderDetailPage"));
 const FeedbackPage = lazy(() => import("./pages/admin/FeedbackPage"));
 const ReportsPage = lazy(() => import("./pages/admin/ReportsPage"));
 const InvoicesPage = lazy(() => import("./pages/admin/InvoicesPage"));
@@ -199,6 +202,7 @@ const JobAdminPage = lazy(() => import("./pages/admin/JobAdminPage"));
 const DocumentsPage = lazy(() => import("./pages/admin/DocumentsPage"));
 const DocumentDetailPage = lazy(() => import("./pages/admin/DocumentDetailPage"));
 const ProjectsPage = lazy(() => import("./pages/admin/ProjectsPage"));
+const ProjectDetailPage = lazy(() => import("./pages/admin/ProjectDetailPage"));
 const CalendarPage = lazy(() => import("./pages/admin/CalendarPage"));
 const SubscriptionsPage = lazy(() => import("./pages/admin/SubscriptionsPage"));
 const DunningPage = lazy(() => import("./pages/admin/DunningPage"));
@@ -207,6 +211,7 @@ const ReconciliationPage = lazy(() => import("./pages/admin/ReconciliationPage")
 const ActivitiesPage = lazy(() => import("./pages/admin/ActivitiesPage"));
 const PricelistsPage = lazy(() => import("./pages/admin/PricelistsPage"));
 const ReturnsPage = lazy(() => import("./pages/admin/ReturnsPage"));
+const ReturnDetailPage = lazy(() => import("./pages/admin/ReturnDetailPage"));
 const ShippingPage = lazy(() => import("./pages/admin/ShippingPage"));
 const MaintenancePage = lazy(() => import("./pages/admin/MaintenancePage"));
 
@@ -417,6 +422,7 @@ const router = createBrowserRouter([
       { path: "/admin/companies/:id", element: <CompanyDetailPage /> },
       { path: "/admin/products", element: <ProductsPage /> },
       { path: "/admin/products/units", element: <UnitsOfMeasurePage /> },
+      { path: "/admin/products/:id", element: <ProductRecordPage /> },
       { path: "/admin/orders", element: <OrdersPage /> },
       { path: "/admin/orders/:id", element: <OrderDetailPage /> },
       { path: "/admin/pipelines", element: <Navigate to="/admin/pipelines/stages" replace /> },
@@ -505,12 +511,14 @@ const router = createBrowserRouter([
       { path: "/admin/customer/:identifier", element: <Customer360Page /> },
       { path: "/admin/surveys", element: <SurveysPage /> },
       { path: "/admin/field-service", element: <FieldServicePage /> },
+      { path: "/admin/field-service/:id", element: <ServiceOrderDetailPage /> },
       { path: "/admin/voice", element: <VoicePage /> },
       { path: "/admin/pos", element: <POSPage /> },
       { path: "/admin/pos/audit", element: <PosAuditPage /> },
       { path: "/admin/timesheets", element: <TimesheetsPage /> },
       { path: "/admin/contracts", element: <ContractsPage /> },
       { path: "/admin/contracts/templates", element: <ContractTemplatesPage /> },
+      { path: "/admin/contracts/templates/:id", element: <ContractTemplatesPage /> },
       { path: "/admin/contracts/:id", element: <ContractEditorPage /> },
       { path: "/contract/:token", element: <PublicContractPage /> },
       { path: "/my-booking/:token", element: <PublicBookingPage /> },
@@ -523,13 +531,16 @@ const router = createBrowserRouter([
       { path: "/admin/documents/rooms", element: <DocumentRoomsPage /> },
       { path: "/admin/documents/:id", element: <DocumentDetailPage /> },
       { path: "/admin/projects", element: <ProjectsPage /> },
+      { path: "/admin/projects/:id", element: <ProjectDetailPage /> },
       { path: "/admin/calendar", element: <CalendarPage /> },
       { path: "/admin/subscriptions", element: <SubscriptionsPage /> },
       { path: "/admin/subscriptions/dunning", element: <DunningPage /> },
+      { path: "/admin/subscriptions/:id", element: <ServiceDetailPage /> },
       { path: "/admin/approvals", element: <ApprovalsPage /> },
       { path: "/admin/reconciliation", element: <ReconciliationPage /> },
       { path: "/admin/pricelists", element: <PricelistsPage /> },
       { path: "/admin/returns", element: <ReturnsPage /> },
+      { path: "/admin/returns/:id", element: <ReturnDetailPage /> },
       { path: "/admin/maintenance", element: <MaintenancePage /> },
       { path: "/admin/shipping", element: <ShippingPage /> },
       { path: "/admin/api-keys", element: <Navigate to="/admin/developer?tab=mcp-keys" replace /> },

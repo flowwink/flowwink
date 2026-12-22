@@ -40,12 +40,22 @@ category: general
   space beside the list, as Claude, Notion and Apple Notes do. A narrower
   window moves it left with its margins. No surface sets its own width or
   position: draw it with `ReadingColumn`
-  (`src/components/admin/side-panel/ReadingColumn.tsx`): `document` (720 px,
-  running text: wiki, KB, blog, reports), `record` (768 px, a record with
-  sections: contact, company, deal, invoice) or `full` (a layout of its own).
-  To change how every content page sits, change that file.
+  (`src/components/admin/side-panel/ReadingColumn.tsx`): `document` (794 px,
+  an A4 sheet's width, since 2026-12-21: every classic document a person
+  reads — agreement and template, quote, invoice, wiki, KB, blog, report, an
+  uploaded file), `record` (768 px, a record with sections: contact, company,
+  deal, booking, ticket) or `full` (a layout of its own). To change how every content page sits, change that file.
   `reading-column-is-one-rule` holds every surface that mounts `SidePanel`
   to it.
+- **A text that is printed is written on its sheet** (2026-12-21): an
+  agreement's and a template's text sit in `DocumentSheet`
+  (`src/components/documents/DocumentSheet.tsx`) — the paper's width and
+  margins from Settings → General → Documents: page setup
+  (`site_settings.document_page`, `src/lib/document-page.ts`), so what is
+  seen is what prints. The same setting is the customer's `@page`
+  (`PrintPageRule` on the agreement, quote and invoice pages) and the invoice
+  PDF's paper and margins. A screen-only document (wiki, KB, blog, report)
+  has no sheet.
 - Under the title goes **one line** of who, when and how long, in
   `text-[13px] text-muted-foreground`. No badges, pills, slugs, ids, word
   counts or tag editors above the content.
@@ -167,6 +177,50 @@ two toggles, the activity panel and the side panel; a record can have both:
   last). A component that only ever lives in a panel draws no card or title
   of its own — the section names it.
 
+**A chat has the record's two panels (2026-12-19).** FlowChat and Flowwork
+read like Claude: **Activity** (what happens in the session — Running, the
+last turn's Steps, Changes waiting for approval) open where it docks, and the
+**side panel** (what it made and knows — Outputs, Context, Sources) closed
+until asked for or until the chat makes something, which opens there.
+`useChatPanels` keeps the pair, one at a time below 1600 px. The head carries
+actions only (call, settings, New) and the two toggles: the mode, the sources,
+the skills and the session's length are told in Context, never as badges.
+**A service and a product are records (2026-12-19).** A service (a
+`subscriptions` row) is `/admin/subscriptions/:id` (`ServiceDetailPage`): the
+price per period, delivered or waiting, the commitment, the next invoice, its
+agreement and its invoices in the middle; History (`serviceHistory`), notes and
+agents in Activity; customer, billing and the provider's ids in the side panel.
+The list and the page take their steps and words from one place
+(`src/lib/service-actions.ts`). A product is `/admin/products/:id`
+(`ProductRecordPage`; `ProductDetailPage` is the shop's): the price, the
+description, the customers who have it, the quotes it is on and the agreement
+texts that follow it; sale, stock and codes in the side panel; Edit is the
+primary action and opens the product dialog.
+**A service order is a record (2026-12-20).** `/admin/field-service/:id`
+(`ServiceOrderDetailPage`): the job in the middle — address, time, what is to
+be done, its visits (clock in and out, proof) and its lines; History
+(`serviceOrderHistory`), notes and agents in Activity; customer, SLA,
+recurrence, links and packages in the side panel
+(`field-service/ServiceOrderParts.tsx`). The next step — Schedule or Complete —
+is the primary action; Cancel order is last in the number's menu. The
+five-tab dialog is gone.
+**A contract template is a record (2026-12-20).**
+`/admin/contracts/templates/:id` (`ContractTemplatesPage`): the library on the
+left (name and one line, search first, type and language filter it), the text
+in the middle, read by default, Edit turns it into the editor; Details holds
+Settings · Comes with these products · Always attached · Tokens and Ask;
+Activity holds Versions (`contract_template_versions`, written by the row's
+trigger whoever saves; a restore is a new version) and the agreements drafted
+from it. The dialog is gone; the old `?template=<id>` link leads to the
+address. Delete is last in the name's menu.
+The list is a `ListColumn` (`src/components/admin/side-panel/ListColumn.tsx`,
+2026-12-21): the mirror of the panel's edge — 288 px to start, dragged by its
+right edge between 224 and 520, remembered per surface and device — and, as a
+mail client's message list, names wrap. The contract templates list shows the
+name and its language (`Order · SV`): the text is read in the middle and the description is under
+Settings. One heading: a text that opens with its own `# heading` is titled
+by it, and the template's name is said in the line below. A new left list
+uses it.
 **The same rule off a record (2026-12-14).** A chat's session is a record:
 its header reads `FlowChat / <session> ▾` (`ChatSessionTitle` in
 `ChatShell`'s `session` slot) — new, rename, copy link where the surface has
@@ -196,6 +250,20 @@ customer, invoice, tags and followers in the side panel.
 before in the middle; the booking's history, notes and agents in Activity;
 status, staff, the customer's contact and internal notes in the side panel.
 Delete sits last in the name's menu and says that cancelling keeps a record.
+**A return follows (2026-12-17)**: what comes back, what the customer said
+and where the refund stands in the middle, the next step (approve, receive,
+inspect, refund) as the primary action; history, pickups, what goes back to
+the supplier, notes and agents in Activity; customer, order, the label and
+the confirmation mail, internal notes in the side panel.
+**A project follows (2026-12-19)** and stopped being state on the list page:
+`/admin/projects/:id` (`ProjectDetailPage`). Where it stands and the work —
+board, areas, timeline, milestones, capacity — in the middle; what changed,
+the reports about it and the agents in Activity, closed until asked for
+because the board needs the width; client, deadline, budget and visibility in
+the side panel. The project list stays on the left (`ProjectRail`, put away
+with the left toggle), because a team moves between many projects;
+`/admin/projects` is the list, the tasks across projects and the changes, and
+`?project=<id>` leads to the page.
 
 ### 4. The list on the left is for coming back; search is for finding
 

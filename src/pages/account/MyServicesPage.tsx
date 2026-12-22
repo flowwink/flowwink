@@ -17,7 +17,9 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { LifeBuoy, Package, CalendarClock } from 'lucide-react';
 import { useCustomerFormat } from '@/hooks/useCustomerFormat';
 import { ServiceTicketSheet } from '@/components/account/ServiceTicketSheet';
-import { useUiText } from '@/lib/ui-text';
+import { useUiText, useUiTextLanguage } from '@/lib/ui-text';
+import { loadProductOverlays } from '@/lib/product-language';
+import { customerFactsInLanguage, type CustomerDeliveryFact, type CustomerServiceFacts } from '@/lib/delivery-fields';
 import { billingIntervalWord, serviceStatusWord } from '@/lib/customer-words';
 
 interface Service {
@@ -33,6 +35,7 @@ interface Service {
   next_invoice_date: string | null;
 }
 
+
 const STATUS_STYLE: Record<string, string> = {
   active: 'bg-success/10 text-success',
   provisioning: 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300',
@@ -46,6 +49,7 @@ const STATUS_STYLE: Record<string, string> = {
 
 export default function MyServicesPage() {
   const t = useUiText();
+  const { lang, siteLang } = useUiTextLanguage();
   const { formatCurrency, formatDate } = useCustomerFormat();
   const [helpFor, setHelpFor] = useState<{ id: string; name: string } | null>(null);
 
@@ -58,6 +62,21 @@ export default function MyServicesPage() {
         .order('created_at', { ascending: false });
       if (error) throw error;
       return (data ?? []) as Service[];
+    },
+  });
+
+  // What the business filled in about each delivery and marked for the
+  // customer to see (an IP address, a hand-over point) — their own only.
+  const { data: deliveryFacts = new Map<string, CustomerDeliveryFact[]>() } = useQuery({
+    queryKey: ['my-service-facts', lang],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('my_service_facts' as never);
+      if (error) throw error;
+      const rows = (data ?? []) as unknown as CustomerServiceFacts[];
+      // Written in the product's language; shown in the customer's (the product's overlay).
+      const ids = [...new Set(rows.map((r) => r.product_id))];
+      const overlays = await loadProductOverlays('product', ids, lang);
+      return customerFactsInLanguage(rows, lang, overlays, siteLang ?? lang);
     },
   });
 
@@ -123,6 +142,17 @@ export default function MyServicesPage() {
                     <CalendarClock className="h-3.5 w-3.5" /> {t('account.services.nextInvoice', 'Next invoice')}
                   </span>
                   <span>{formatDate(s.next_invoice_date || s.current_period_end)}</span>
+                </div>
+              )}
+              {(deliveryFacts.get(s.id) ?? []).length > 0 && (
+                <div className="space-y-1.5 border-t pt-3" data-my-service-delivery>
+                  <p className="text-xs font-medium text-muted-foreground">{t('account.services.delivery', 'Your delivery')}</p>
+                  {(deliveryFacts.get(s.id) ?? []).map((f) => (
+                    <div key={f.key} className="flex justify-between gap-4">
+                      <span className="text-muted-foreground">{f.label}</span>
+                      <span className={f.type === 'ip' ? 'font-mono text-right break-all' : 'text-right break-words'}>{f.value}</span>
+                    </div>
+                  ))}
                 </div>
               )}
               {s.status === 'provisioning' && (

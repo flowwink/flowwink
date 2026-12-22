@@ -18,6 +18,8 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Users } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
+import { COLUMN_HEIGHT, COLUMN_PAGE, FoldButton, FoldedStage, ShowMore } from '@/components/admin/board/BoardColumnParts';
+import { useColumnPage, useUnfolded } from '@/hooks/useBoardColumn';
 import { usePipelineStages, getStageColor, type PipelineStage } from '@/hooks/usePipelineStages';
 import type { LeadWithCompany } from '@/hooks/useLeads';
 import { NextStepChip } from '@/components/admin/crm/NextStepChip';
@@ -194,26 +196,40 @@ function LeadColumn({
   stage, index, leads, onLeadClick,
 }: { stage: PipelineStage; index: number; leads: LeadWithCompany[]; onLeadClick?: (id: string) => void }) {
   const { setNodeRef, isOver } = useDroppable({ id: stage.id });
+  const [unfolded, setUnfolded] = useUnfolded('lead-board', stage.id);
+  const [shown, setShown] = useColumnPage();
+
+  // Folded: the stage's name and count only, as a narrow strip. A card can
+  // still be dropped on it (a lost reason is asked for); a click opens it.
+  if (stage.fold && !unfolded) {
+    return (
+      <FoldedStage name={stage.name} count={leads.length} isOver={isOver} dropRef={setNodeRef} onOpen={() => setUnfolded(true)} />
+    );
+  }
+
+  const visible = leads.slice(0, shown);
   return (
-    <div className={cn('flex flex-col min-w-[260px] max-w-[300px] flex-1', stage.fold && 'max-w-[140px] min-w-[140px]')}>
-      <Card className={cn('flex flex-col h-full', isOver && 'ring-2 ring-primary bg-primary/5')}>
+    <div className="flex min-w-[260px] max-w-[300px] flex-1 flex-col">
+      <Card className={cn('flex h-full flex-col', COLUMN_HEIGHT, isOver && 'ring-2 ring-primary bg-primary/5')}>
         <CardHeader className="pb-2">
           <CardTitle className="text-sm flex items-center gap-2">
             <Badge className={getStageColor(stage, index)} variant="secondary">{stage.name}</Badge>
             <span className="text-xs font-normal text-muted-foreground">{leads.length}</span>
+            {stage.fold && <FoldButton onFold={() => setUnfolded(false)} />}
           </CardTitle>
         </CardHeader>
         <CardContent ref={setNodeRef} className="flex-1 space-y-2 min-h-[200px] overflow-y-auto">
-          <SortableContext items={leads.map(l => l.id)} strategy={verticalListSortingStrategy}>
+          <SortableContext items={visible.map(l => l.id)} strategy={verticalListSortingStrategy}>
             {leads.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-8 text-muted-foreground">
                 <Users className="h-6 w-6 mb-2 opacity-40" />
                 <p className="text-xs">No contacts</p>
               </div>
             ) : (
-              leads.map(l => <LeadCardDraggable key={l.id} lead={l} onClick={() => onLeadClick?.(l.id)} />)
+              visible.map(l => <LeadCardDraggable key={l.id} lead={l} onClick={() => onLeadClick?.(l.id)} />)
             )}
           </SortableContext>
+          <ShowMore total={leads.length} shown={shown} onMore={() => setShown((n) => n + COLUMN_PAGE)} />
         </CardContent>
       </Card>
     </div>

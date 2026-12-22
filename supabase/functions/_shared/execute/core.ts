@@ -103,6 +103,7 @@ import { importFromOdoo } from '../import/odoo.ts';
 import { executeGmailInboxScan } from '../handlers/gmail-inbox-scan.ts';
 import { executeIngestInboundEmail } from '../handlers/ingest-inbound-email.ts';
 import { executeVatReturnSe } from '../handlers/accounting-vat-return-se.ts';
+import { executeExportSieFile } from '../handlers/export-sie.ts';
 import { executeCopilotAction } from '../handlers/copilot-action.ts';
 import { executeCustomer360 } from '../handlers/customer-360.ts';
 import { executeCompanyProfile } from '../handlers/company-profile.ts';
@@ -272,6 +273,7 @@ const INTERNAL_HANDLERS: Record<string, InternalHandler> = {
   'internal:manage_service_order': ({ supabase, args }) => executeManageServiceOrder(supabase, args),
   'internal:fetch_ecb_rates': ({ supabase }) => executeFetchFxRates(supabase),
   'internal:read_sie_file': ({ args }) => executeReadSieFile(args),
+  'internal:export_sie_file': ({ supabase, args }) => executeExportSieFile(supabase, args),
   'internal:describe_blocks': ({ args }) => executeDescribeBlocks(args),
   'internal:inspect_rendered_page': ({ supabase, args }) => executeInspectRenderedPage(supabase, args),
   'internal:check_integrations': ({ supabase, args }) => executeCheckIntegrations(supabase, args),
@@ -421,9 +423,20 @@ async function executeCommentOnTask(
   // person). Identity is server-stamped, never author_name; a person
   // at the keyboard writes as a person and is never refused; a
   // refusal carries no `error`. See _shared/handlers/task-thread-cadence.ts.
+  // A gateway key a person marked as steered by them is let past the
+  // once-a-day rule (api_keys.person_steered, set under Developer → MCP Keys).
+  // Read here, never from the call: the model cannot mark itself.
+  let personSteeredKey = false;
+  if (caller_api_key_id && !attendedUserId && agent_type !== 'flowpilot') {
+    const { data: keyRow, error: keyErr } = await supabase
+      .from('api_keys').select('person_steered').eq('id', caller_api_key_id).maybeSingle();
+    // Unreadable (or the column not yet migrated) keeps the cadence: the error is told, not swallowed.
+    if (keyErr) console.warn(`[comment_on_task] person_steered unreadable for key ${caller_api_key_id}: ${keyErr.message}`);
+    personSteeredKey = (keyRow as { person_steered?: boolean } | null)?.person_steered === true;
+  }
   const author = threadAuthorFor({
     agentType: agent_type, callerAgentName: caller_agent_name,
-    callerApiKeyId: caller_api_key_id ?? null, attendedUserId,
+    callerApiKeyId: caller_api_key_id ?? null, attendedUserId, personSteeredKey,
   });
   const authorType = author.attended ? 'person' : agent_type === 'flowpilot' ? 'flowpilot' : 'agent';
   // The person's name and the thread are independent reads — one round trip, not two.
@@ -445,7 +458,7 @@ async function executeCommentOnTask(
     task_id: taskId, project_id: resolved.task.project_id, body: bodyText, kind: kind as TaskCommentKind,
     author_type: authorType, author_name: authorName, author_id: attendedUserId,
     agent_key: author.agent_key,
-    seen_last_at: author.attended ? null : (state.last_agent_comment_at ?? new Date(Date.now() - AGENT_COMMENT_INTERVAL_MS).toISOString()),
+    seen_last_at: author.attended || author.steered ? null : (state.last_agent_comment_at ?? new Date(Date.now() - AGENT_COMMENT_INTERVAL_MS).toISOString()),
   });
   if ('error' in written) return { success: false, error: written.error };
   if (!written.written) {
@@ -9133,6 +9146,8 @@ async function executeProductsAction(
       // untracked to the storefront, the low-stock alert and the reorder loop.
       track_inventory, low_stock_threshold, allow_backorder, stock_quantity,
       barcode, cost_cents, category_id, available_in_pos,
+      // What each delivery of the product carries (the row's trigger checks it).
+      delivery_fields,
       // Languages to translate name + description into, as published overlays
       // (§10): ["sv","de"] or "all" (every enabled language but the source).
       languages,
@@ -9148,6 +9163,7 @@ async function executeProductsAction(
     // defaults (track_inventory false, low_stock_threshold 5, allow_backorder
     // false) and an explicit undefined would fight them.
     if (track_inventory !== undefined) insertData.track_inventory = track_inventory;
+    if (delivery_fields !== undefined) insertData.delivery_fields = delivery_fields;
     if (low_stock_threshold !== undefined) insertData.low_stock_threshold = low_stock_threshold;
     if (allow_backorder !== undefined) insertData.allow_backorder = allow_backorder;
     if (stock_quantity !== undefined) insertData.stock_quantity = stock_quantity;
@@ -9255,7 +9271,7 @@ async function executeProductsAction(
     let translations: Array<Record<string, unknown>> | undefined;
     let translationNote: string | undefined;
     let variantLabels: Array<Record<string, unknown>> | undefined;
-    const textChanged = 'name' in updateData || 'description' in updateData;
+    const textChanged = 'name' in updateData || 'description' in updateData || 'delivery_fields' in updateData;
     if ((retranslate && textChanged) || updLangs) {
       try {
         const t = await translateEntityEverywhere(supabase, 'product', data.id, { languages: updLangs ?? [], publish: updLangs ? true : undefined });
@@ -9277,7 +9293,7 @@ async function executeProductsAction(
   if (action === 'get') {
     const product_id = await resolveProductId(supabase, args);
     const { data, error } = await supabase.from('products')
-      .select('id, name, description, price_cents, currency, type, is_active, stock_quantity, track_inventory, low_stock_threshold, allow_backorder, cost_cents, barcode, category_id, image_url, weight_grams, stripe_price_id, created_at, updated_at')
+      .select('id, name, description, price_cents, currency, type, is_active, stock_quantity, track_inventory, low_stock_threshold, allow_backorder, cost_cents, barcode, category_id, image_url, weight_grams, delivery_fields, stripe_price_id, created_at, updated_at')
       .eq('id', product_id).maybeSingle();
     if (error) throw new Error(`Get product failed: ${error.message}`);
     if (!data) throw new Error(`Product ${product_id} not found`);
@@ -16434,7 +16450,10 @@ async function executeDbAction(
 
       if (action === 'create') {
         const a = args as any;
-        if (!a.counterparty_name) throw new Error('counterparty_name is required (NOT NULL in DB)');
+        // From a template with a quote or a deal, the customer is the sale's: the
+        // database takes the name and e-mail from it where none is given (2026-12-19).
+        const fromSale = Boolean(a.template_id && (a.quote_id || a.deal_id));
+        if (!a.counterparty_name && !fromSale) throw new Error('counterparty_name is required (NOT NULL in DB) — or draft from a template with quote_id or deal_id, which name the customer');
 
         // Preferred path: render from template via RPC (handles tokens + guard)
         if (a.template_id) {
@@ -16469,7 +16488,7 @@ async function executeDbAction(
           }
           const { data, error } = await supabase.rpc('create_contract_from_template', {
             p_template_id: a.template_id,
-            p_counterparty_name: a.counterparty_name,
+            p_counterparty_name: a.counterparty_name || null,
             p_counterparty_email: a.counterparty_email || null,
             p_overrides: overrides,
           });

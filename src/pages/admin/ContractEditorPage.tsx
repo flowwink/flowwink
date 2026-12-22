@@ -35,6 +35,7 @@ import { AgentWorkList } from '@/components/admin/crm/RecordAgentWork';
 import { ContractTimeline } from '@/components/admin/contracts/ContractTimeline';
 import type { ContractSignatureRow } from '@/lib/contract-timeline';
 import { ReadingColumn } from '@/components/admin/side-panel/ReadingColumn';
+import { DocumentSheet } from '@/components/documents/DocumentSheet';
 import { AskTab } from '@/components/admin/side-panel/AskTab';
 import { useSidePanelState } from '@/hooks/useSidePanelState';
 import { useAuth } from '@/hooks/useAuth';
@@ -264,7 +265,7 @@ export default function ContractEditorPage() {
 
       <div className="flex items-start gap-6">
         <main className="min-w-0 flex-1">
-          <ReadingColumn width="record" className="space-y-10 pb-24">
+          <ReadingColumn width="document" className="space-y-10 pb-24">
           <header>
             <TitleField
               value={titleDraft ?? contract.title}
@@ -315,11 +316,13 @@ export default function ContractEditorPage() {
                 This contract is {contract.status} — the agreement text is locked. Create a new contract to amend.
               </p>
             )}
+            {/* The paper it is printed on (Settings → Documents): the customer prints this text. */}
             <ContractMarkdownEditor
               contractId={contract.id}
               initialMarkdown={contract.body_markdown ?? ''}
               readOnly={isLocked}
               aiContext={`Contract "${contract.title}" with ${contract.counterparty_name}`}
+              sheet={(content) => <DocumentSheet>{content}</DocumentSheet>}
             />
             <p className="text-xs text-muted-foreground">
               This is the text the customer signs: the signing page shows exactly this, and so does an agent that reads the agreement.

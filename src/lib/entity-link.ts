@@ -16,9 +16,13 @@ export function entityLink(entityType: string | null | undefined, entityId: stri
     case 'contract': return `/admin/contracts/${entityId}`;
     case 'booking': return `/admin/bookings/${entityId}`;
     case 'order': return `/admin/orders/${entityId}`;
+    case 'return': return `/admin/returns/${entityId}`;
+    case 'subscription': return `/admin/subscriptions/${entityId}`;
+    case 'product': return `/admin/products/${entityId}`;
+    case 'service_order': return `/admin/field-service/${entityId}`;
     case 'invoice': return `/admin/invoices/${entityId}`;
     case 'quote': return `/admin/quotes/${entityId}`;
-    case 'project': return `/admin/projects?project=${entityId}`;
+    case 'project': return `/admin/projects/${entityId}`;
     case 'page': return `/admin/pages/${entityId}`;
     case 'blog_post': return `/admin/blog/${entityId}`;
     case 'chat': return '/admin/flowbox';

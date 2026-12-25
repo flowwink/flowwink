@@ -28,6 +28,7 @@ import { EMAIL_PROVIDER_LABEL } from "../../../supabase/functions/_shared/email/
 import { NewsletterEditor } from "@/components/admin/NewsletterEditor";
 import { businessToday } from '@/lib/platform-fallbacks';
 import { NEWSLETTER_FLOW_PRESETS, newsletterFlowConstraints, isNewsletterFlowKey, type NewsletterFlowKey } from '@/lib/newsletter-flows';
+import { codeInWords } from '@/lib/code-in-words';
 
 interface Subscriber {
   id: string;
@@ -630,7 +631,7 @@ export default function NewsletterPage() {
                                   }
                                 >
                                   <DialogTrigger asChild>
-                                    <Button variant="ghost" size="icon">
+                                    <Button variant="ghost" size="icon" aria-label="Edit" title="Edit">
                                       <Edit2 className="h-4 w-4" />
                                     </Button>
                                   </DialogTrigger>
@@ -763,7 +764,7 @@ export default function NewsletterPage() {
                             {newsletter.status !== "sent" && (
                               <AlertDialog>
                                 <AlertDialogTrigger asChild>
-                                  <Button variant="ghost" size="icon">
+                                  <Button variant="ghost" size="icon" aria-label="Delete" title="Delete">
                                     <Trash2 className="h-4 w-4" />
                                   </Button>
                                 </AlertDialogTrigger>
@@ -898,7 +899,7 @@ export default function NewsletterPage() {
                         <TableCell className="text-right">
                           <AlertDialog>
                             <AlertDialogTrigger asChild>
-                              <Button variant="ghost" size="icon">
+                              <Button variant="ghost" size="icon" aria-label="Delete" title="Delete">
                                 <Trash2 className="h-4 w-4" />
                               </Button>
                             </AlertDialogTrigger>
@@ -1037,7 +1038,7 @@ export default function NewsletterPage() {
                           <ul className="text-xs space-y-1 max-h-48 overflow-auto" data-newsletter-problem-list>
                             {bad.map((r) => (
                               <li key={r.recipient_email} className="flex flex-wrap gap-2">
-                                <Badge variant={r.status === "suppressed" ? "outline" : "destructive"}>{r.status}</Badge>
+                                <Badge variant={r.status === "suppressed" ? "outline" : "destructive"}>{codeInWords(r.status)}</Badge>
                                 <span className="font-mono">{r.recipient_email}</span>
                                 {r.event_note && <span className="text-muted-foreground">{r.event_note}</span>}
                               </li>
@@ -1427,7 +1428,7 @@ function FlowsTab() {
                     {describeRhythm(f)}
                   </TableCell>
                   <TableCell>
-                    <Badge variant={f.status === "active" ? "default" : "secondary"}>{f.status}</Badge>
+                    <Badge variant={f.status === "active" ? "default" : "secondary"}>{codeInWords(f.status)}</Badge>
                   </TableCell>
                   <TableCell className="text-right">
                     <Switch
@@ -1440,7 +1441,7 @@ function FlowsTab() {
                       variant="ghost"
                       size="icon"
                       onClick={() => deleteFlow.mutate(f.id)}
-                    >
+                     aria-label="Delete" title="Delete">
                       <Trash2 className="h-4 w-4" />
                     </Button>
                   </TableCell>

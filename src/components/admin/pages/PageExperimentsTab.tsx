@@ -14,6 +14,7 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { usePlatformFormat } from "@/hooks/usePlatformFormat";
 import { usePagesRpcQuery, usePagesRpcMutation, pagesRpc } from "@/hooks/usePagesRpc";
+import { codeInWords } from '@/lib/code-in-words';
 
 type Experiment = {
   id: string;
@@ -211,7 +212,7 @@ export default function PageExperimentsTab() {
                   <FragmentWithKey key={e.id}>
                     <TableRow>
                       <TableCell>
-                        <Button size="icon" variant="ghost" className="h-6 w-6" onClick={() => toggle(e.id)}>
+                        <Button size="icon" variant="ghost" className="h-6 w-6" onClick={() => toggle(e.id)} aria-label="Show more" title="Show more">
                           {isOpen ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
                         </Button>
                       </TableCell>
@@ -220,7 +221,7 @@ export default function PageExperimentsTab() {
                       <TableCell>{(e.traffic_split * 100).toFixed(0)}%</TableCell>
                       <TableCell className="max-w-xs truncate text-sm">{e.goal || "—"}</TableCell>
                       <TableCell>
-                        <Badge variant={STATUS_VARIANT[e.status]}>{e.status}</Badge>
+                        <Badge variant={STATUS_VARIANT[e.status]}>{codeInWords(e.status)}</Badge>
                         {e.status === "concluded" && e.winner && (
                           <Badge variant="outline" className="ml-1">
                             <Trophy className="h-3 w-3 mr-1" /> {e.winner.toUpperCase()}

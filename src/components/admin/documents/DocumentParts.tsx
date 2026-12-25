@@ -26,6 +26,7 @@ import {
 } from '@/hooks/useDocumentAdvanced';
 import { usePlatformFormat } from '@/hooks/usePlatformFormat';
 import { fmtBytes, openDocumentFile } from '@/lib/document-files';
+import { codeInWords } from '@/lib/code-in-words';
 
 
 
@@ -205,7 +206,7 @@ export function DocumentShares({ doc }: { doc: Document }) {
               </div>
               <div className="flex items-center gap-2">
                 <code className="flex-1 truncate text-xs bg-muted/50 rounded px-2 py-1">{url}</code>
-                <Button size="icon" variant="ghost" onClick={() => { navigator.clipboard.writeText(url); toast.success('Copied'); }}>
+                <Button size="icon" variant="ghost" onClick={() => { navigator.clipboard.writeText(url); toast.success('Copied'); }} aria-label="Copy" title="Copy">
                   <Copy className="h-4 w-4" />
                 </Button>
                 {state === 'active' && (
@@ -301,7 +302,7 @@ export function DocumentSignatures({ doc }: { doc: Document }) {
           return (
             <div key={r.id} className="rounded-md border p-2 space-y-1">
               <div className="flex items-center gap-2">
-                <Badge variant={badgeVariant} className="capitalize">{r.status}</Badge>
+                <Badge variant={badgeVariant} className="capitalize">{codeInWords(r.status)}</Badge>
                 <div className="text-sm truncate flex-1">
                   {r.signer_name ? `${r.signer_name} · ` : ''}{r.signer_email}
                 </div>
@@ -314,7 +315,7 @@ export function DocumentSignatures({ doc }: { doc: Document }) {
               {r.status !== 'signed' && (
                 <div className="flex items-center gap-2">
                   <code className="flex-1 truncate text-xs bg-muted/50 rounded px-2 py-1">{url}</code>
-                  <Button size="icon" variant="ghost" onClick={() => { navigator.clipboard.writeText(url); toast.success('Copied'); }}>
+                  <Button size="icon" variant="ghost" onClick={() => { navigator.clipboard.writeText(url); toast.success('Copied'); }} aria-label="Copy" title="Copy">
                     <Copy className="h-4 w-4" />
                   </Button>
                   <Button size="icon" variant="ghost" onClick={() => cancel.mutate({ id: r.id, documentId: doc.id })} title="Cancel">

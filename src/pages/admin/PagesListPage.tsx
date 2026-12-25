@@ -201,7 +201,7 @@ function PageRow({ page, homepageSlug, isAdmin, onDuplicate, onDelete, onSetHome
             variant="ghost"
             size="icon"
             className="ml-4 opacity-0 group-hover:opacity-100 transition-opacity"
-          >
+           aria-label="More actions" title="More actions">
             <MoreHorizontal className="h-4 w-4" />
           </Button>
         </DropdownMenuTrigger>
@@ -397,9 +397,9 @@ export default function PagesListPage() {
       <AdminPageContainer>
         <Tabs value={activeTab} onValueChange={setActiveTab}>
           {/* Compact header row */}
-          <div className="flex items-center justify-between gap-4 mb-6">
+          <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
             <h1 className="font-serif text-2xl font-bold text-foreground">Pages</h1>
-            <div className="flex items-center gap-3">
+            <div className="flex min-w-0 max-w-full flex-wrap items-center gap-3">
               <TabsList>
                 <TabsTrigger value="pages" className="gap-1.5">
                   <FileText className="h-3.5 w-3.5" />

@@ -18,6 +18,7 @@ import { cn } from '@/lib/utils';
 import { downloadCSV } from '@/lib/csv-utils';
 import { toast } from 'sonner';
 import { businessToday } from '@/lib/platform-fallbacks';
+import { codeInWords } from '@/lib/code-in-words';
 
 const TRIGGERS = ['manual', 'order.delivered', 'order.paid', 'ticket.resolved', 'ticket.closed', 'contract.renewed', 'booking.completed', 'deal.won'];
 
@@ -104,7 +105,7 @@ export default function SurveysPage() {
                     return (
                       <TableRow key={c.id}>
                         <TableCell className="font-medium">{c.name}</TableCell>
-                        <TableCell className="text-sm text-muted-foreground">{c.survey_templates?.name} <Badge variant="outline" className="ml-1 uppercase text-[10px]">{c.survey_templates?.kind}</Badge></TableCell>
+                        <TableCell className="text-sm text-muted-foreground">{c.survey_templates?.name} <Badge variant="outline" className="ml-1 uppercase text-[10px]">{codeInWords(c.survey_templates?.kind)}</Badge></TableCell>
                         <TableCell><Badge variant="secondary" className="font-mono text-xs">{c.trigger}</Badge></TableCell>
                         <TableCell className="font-mono">{s?.nps_score ?? '—'}</TableCell>
                         <TableCell className="text-muted-foreground">{s?.total_responses ?? 0}</TableCell>
@@ -229,12 +230,12 @@ export default function SurveysPage() {
                   <CardHeader>
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <CardTitle className="text-base flex items-center gap-2">{t.name}<Badge variant="outline" className="uppercase text-[10px]">{t.kind}</Badge></CardTitle>
+                        <CardTitle className="text-base flex items-center gap-2">{t.name}<Badge variant="outline" className="uppercase text-[10px]">{codeInWords(t.kind)}</Badge></CardTitle>
                         <CardDescription>{t.description}</CardDescription>
                       </div>
                       <div className="flex gap-1">
-                        <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => setTemplateEdit(t)}><Pencil className="h-3.5 w-3.5" /></Button>
-                        <Button size="icon" variant="ghost" className="h-8 w-8 text-destructive" onClick={() => { if (confirm(`Delete template "${t.name}"?`)) deleteTemplate.mutate(t.id); }}><Trash2 className="h-3.5 w-3.5" /></Button>
+                        <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => setTemplateEdit(t)} aria-label="Edit" title="Edit"><Pencil className="h-3.5 w-3.5" /></Button>
+                        <Button size="icon" variant="ghost" className="h-8 w-8 text-destructive" onClick={() => { if (confirm(`Delete template "${t.name}"?`)) deleteTemplate.mutate(t.id); }} aria-label="Delete" title="Delete"><Trash2 className="h-3.5 w-3.5" /></Button>
                       </div>
                     </div>
                   </CardHeader>
@@ -340,7 +341,7 @@ export default function SurveysPage() {
                         <Button size="icon" variant="ghost" className="h-9 w-9" onClick={() => {
                           const next = (templateEdit.questions ?? []).filter((_, j) => j !== i);
                           setTemplateEdit({ ...templateEdit, questions: next });
-                        }}><X className="h-3.5 w-3.5" /></Button>
+                        }} aria-label="Remove" title="Remove"><X className="h-3.5 w-3.5" /></Button>
                       </div>
                     ))}
                     {!templateEdit.questions?.length && <p className="text-xs text-muted-foreground italic">No questions yet — click "Add question" above.</p>}

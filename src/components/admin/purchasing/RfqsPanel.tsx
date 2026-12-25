@@ -12,6 +12,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { useRfqs, useRfq, useCreateRfq, useUpdateRfqStatus, useSubmitBid, useAwardRfq, type RfqStatus } from '@/hooks/useRfqs';
 import { useVendors } from '@/hooks/usePurchasing';
 import { usePlatformFormat } from '@/hooks/usePlatformFormat';
+import { codeInWords } from '@/lib/code-in-words';
 
 const statusVariant: Record<RfqStatus, 'default' | 'secondary' | 'outline' | 'destructive'> = {
   draft: 'outline',
@@ -64,7 +65,7 @@ export function RfqsPanel() {
                 <TableRow key={r.id} className="cursor-pointer" onClick={() => setSelectedId(r.id)}>
                   <TableCell className="font-mono text-xs">{r.rfq_number}</TableCell>
                   <TableCell>{r.title}</TableCell>
-                  <TableCell><Badge variant={statusVariant[r.status]}>{r.status}</Badge></TableCell>
+                  <TableCell><Badge variant={statusVariant[r.status]}>{codeInWords(r.status)}</Badge></TableCell>
                   <TableCell>{r.response_deadline ? formatDate(r.response_deadline) : '—'}</TableCell>
                   <TableCell>{formatDate(r.issue_date)}</TableCell>
                   <TableCell><Button size="sm" variant="ghost">Open</Button></TableCell>
@@ -151,7 +152,7 @@ function CreateRfqDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
                     onChange={e => setLines(prev => prev.map((x, idx) => idx === i ? { ...x, quantity: parseInt(e.target.value) || 1 } : x))}
                     className="w-24"
                   />
-                  <Button variant="ghost" size="icon" onClick={() => setLines(prev => prev.filter((_, idx) => idx !== i))} disabled={lines.length === 1}>
+                  <Button variant="ghost" size="icon" onClick={() => setLines(prev => prev.filter((_, idx) => idx !== i))} disabled={lines.length === 1} aria-label="Delete" title="Delete">
                     <Trash2 className="h-4 w-4" />
                   </Button>
                 </div>
@@ -212,7 +213,7 @@ function RfqDetailDialog({ rfqId, onClose }: { rfqId: string | null; onClose: ()
               <DialogTitle className="flex items-center gap-3">
                 <span className="font-mono text-sm">{data.rfq.rfq_number}</span>
                 <span>{data.rfq.title}</span>
-                <Badge variant={statusVariant[data.rfq.status]}>{data.rfq.status}</Badge>
+                <Badge variant={statusVariant[data.rfq.status]}>{codeInWords(data.rfq.status)}</Badge>
               </DialogTitle>
             </DialogHeader>
 
@@ -274,7 +275,7 @@ function RfqDetailDialog({ rfqId, onClose }: { rfqId: string | null; onClose: ()
                     return (
                       <TableRow key={b.id}>
                         <TableCell>{(b as any).vendors?.name ?? b.vendor_id.slice(0, 8)}</TableCell>
-                        <TableCell><Badge variant="outline">{b.status}</Badge></TableCell>
+                        <TableCell><Badge variant="outline">{codeInWords(b.status)}</Badge></TableCell>
                         <TableCell className="text-right font-mono">
                           {b.status === 'submitted' || b.status === 'awarded' ? formatCurrency(total, data.rfq.currency) : '—'}
                         </TableCell>

@@ -209,14 +209,14 @@ export default function BookingsPage() {
         />
       </div>
 
-      {/* Toolbar */}
-      <div className="flex items-center justify-between gap-4 mb-6">
+      {/* Toolbar — wraps on a phone instead of running off the screen */}
+      <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
         <div className="flex items-center gap-2">
           <Button
             variant="outline"
             size="icon"
             onClick={() => setCurrentMonth(subMonths(currentMonth, 1))}
-          >
+           aria-label="Previous" title="Previous">
             <ChevronLeft className="h-4 w-4" />
           </Button>
           <h2 className="text-lg font-semibold min-w-[160px] text-center">
@@ -226,7 +226,7 @@ export default function BookingsPage() {
             variant="outline"
             size="icon"
             onClick={() => setCurrentMonth(addMonths(currentMonth, 1))}
-          >
+           aria-label="Next" title="Next">
             <ChevronRight className="h-4 w-4" />
           </Button>
           <Button variant="outline" size="sm" onClick={() => setCurrentMonth(new Date())}>
@@ -234,7 +234,7 @@ export default function BookingsPage() {
           </Button>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Select value={statusFilter} onValueChange={setStatusFilter}>
             <SelectTrigger className="w-[140px]">
               <Filter className="h-4 w-4 mr-2" />
@@ -254,6 +254,8 @@ export default function BookingsPage() {
               variant={viewMode === 'calendar' ? 'secondary' : 'ghost'}
               size="sm"
               onClick={() => setViewMode('calendar')}
+              aria-label="Calendar view"
+              title="Calendar view"
             >
               <LayoutGrid className="h-4 w-4" />
             </Button>
@@ -261,6 +263,8 @@ export default function BookingsPage() {
               variant={viewMode === 'list' ? 'secondary' : 'ghost'}
               size="sm"
               onClick={() => setViewMode('list')}
+              aria-label="List view"
+              title="List view"
             >
               <List className="h-4 w-4" />
             </Button>
@@ -404,7 +408,7 @@ export default function BookingsPage() {
                     </div>
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild onClick={(e) => e.stopPropagation()}>
-                        <Button variant="ghost" size="icon">
+                        <Button variant="ghost" size="icon" aria-label="More actions" title="More actions">
                           <MoreHorizontal className="h-4 w-4" />
                         </Button>
                       </DropdownMenuTrigger>

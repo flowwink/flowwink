@@ -21,6 +21,7 @@ import { useContracts } from '@/hooks/useContracts';
 import { logger } from '@/lib/logger';
 import { monthBoundsYmd } from '@/lib/calendar-date';
 import { businessToday } from '@/lib/platform-fallbacks';
+import { codeInWords } from '@/lib/code-in-words';
 
 function useConsultantOptions() {
   return useQuery({
@@ -95,7 +96,7 @@ export function AssignmentsTab() {
                         ? formatCurrency(a.hourly_rate_cents, a.currency)
                         : '—'}
                     </TableCell>
-                    <TableCell><Badge variant="outline" className="capitalize">{a.status}</Badge></TableCell>
+                    <TableCell><Badge variant="outline" className="capitalize">{codeInWords(a.status)}</Badge></TableCell>
                     <TableCell className="text-xs">
                       {a.contract_title && <div>{a.contract_title}</div>}
                       {a.sow_url && (
@@ -105,7 +106,7 @@ export function AssignmentsTab() {
                       )}
                     </TableCell>
                     <TableCell className="text-right">
-                      <Button size="icon" variant="ghost" onClick={() => setEditing(a)}>
+                      <Button size="icon" variant="ghost" onClick={() => setEditing(a)} aria-label="Edit" title="Edit">
                         <Pencil className="h-3 w-3" />
                       </Button>
                       {a.status !== 'ended' && (

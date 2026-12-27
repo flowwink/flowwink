@@ -29,6 +29,7 @@ import { ContractObligationsPanel } from '@/components/admin/contracts/ContractO
 import { ContractBillingPanel } from '@/components/admin/contracts/ContractBillingPanel';
 import { DocumentsPanel } from '@/components/admin/documents/DocumentsPanel';
 import { ContractAppendicesPanel } from '@/components/admin/contracts/ContractAppendicesPanel';
+import { ContractOrderFactsPanel } from '@/components/admin/contracts/ContractOrderFactsPanel';
 import { SidePanel, type SidePanelSection } from '@/components/admin/side-panel/SidePanel';
 import { RecordTitleMenu } from '@/components/admin/side-panel/RecordTitleMenu';
 import { AgentWorkList } from '@/components/admin/crm/RecordAgentWork';
@@ -47,6 +48,7 @@ import { useDeleteContract, useUpdateContract } from '@/hooks/useContracts';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { usePlatformFormat } from '@/hooks/usePlatformFormat';
+import { confirmAction } from "@/lib/confirm-action";
 
 /** Below this window width one panel is open at a time. */
 const BOTH_FIT = 1600;
@@ -120,8 +122,8 @@ export default function ContractEditorPage() {
     if (detailsPanel.open && window.innerWidth < BOTH_FIT) detailsPanel.setOpen(false);
     panel.show(section);
   };
-  const handleDelete = () => {
-    if (!confirm(`Delete the draft "${contract.title}"?`)) return;
+  const handleDelete = async () => {
+    if (!(await confirmAction(`Delete the draft "${contract.title}"?`))) return;
     remove.mutate(contract.id, { onSuccess: () => navigate('/admin/contracts') });
   };
 
@@ -318,6 +320,8 @@ export default function ContractEditorPage() {
             )}
             {/* The paper it is printed on (Settings → Documents): the customer prints this text. */}
             <ContractMarkdownEditor
+              // Drawn again when the platform rewrites the text (an order fact saved on the draft).
+              key={contract.body_updated_at ?? 'body'}
               contractId={contract.id}
               initialMarkdown={contract.body_markdown ?? ''}
               readOnly={isLocked}
@@ -328,6 +332,8 @@ export default function ContractEditorPage() {
               This is the text the customer signs: the signing page shows exactly this, and so does an agent that reads the agreement.
             </p>
           </section>
+
+          <ContractOrderFactsPanel contractId={contract.id} isDraft={contract.status === 'draft'} />
 
           <ContractAppendicesPanel contractId={contract.id} />
 

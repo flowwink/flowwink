@@ -14,6 +14,8 @@ import {
 import { useMoActivityFeed, type MoEventAction } from '@/hooks/useMoActivityFeed';
 import { cn } from '@/lib/utils';
 import { liveFormat } from '@/lib/live-format';
+import { useEntityNames, nameOf as entityName } from '@/hooks/useEntityNames';
+import { countOf } from '@/lib/count-words';
 
 function fmt(ts: string) {
   try {
@@ -56,6 +58,8 @@ export function MoActivityFeed() {
     for (const ev of events) if (ev.user_id) set.add(ev.user_id);
     return Array.from(set);
   }, [events]);
+  const { data: names } = useEntityNames(userIds.map((id) => ({ type: 'person', id })));
+  const nameOf = (uid: string) => entityName(names, 'person', uid).label;
 
   const filtered = useMemo(() => {
     return events.filter((ev) => {
@@ -99,7 +103,7 @@ export function MoActivityFeed() {
               <SelectItem value="__system__">System / agent (no user)</SelectItem>
               {userIds.map((uid) => (
                 <SelectItem key={uid} value={uid}>
-                  <span className="font-mono text-[11px]">{uid.slice(0, 8)}…</span>
+                  {nameOf(uid)}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -114,7 +118,7 @@ export function MoActivityFeed() {
         </div>
 
         <div className="text-[11px] text-muted-foreground">
-          Showing {filtered.length} of {events.length} events
+          Showing {filtered.length} of {countOf(events.length, 'event')}
         </div>
       </CardHeader>
       <CardContent className="space-y-2">
@@ -158,8 +162,8 @@ export function MoActivityFeed() {
                     </div>
                     <div className="mt-1 flex flex-wrap items-center gap-2 text-[10px] text-muted-foreground">
                       <span>by</span>
-                      <span className="font-mono">
-                        {ev.user_id ? `${ev.user_id.slice(0, 8)}…` : 'system / agent'}
+                      <span>
+                        {ev.user_id ? nameOf(ev.user_id) : 'system / agent'}
                       </span>
                     </div>
                     {ev.action === 'mo.cancelled' && ev.metadata?.notes_tail && (

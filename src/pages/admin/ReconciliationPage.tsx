@@ -49,6 +49,8 @@ import { PartialMatchDialog } from '@/components/admin/reconciliation/PartialMat
 import { PettyCashPanel } from '@/components/admin/reconciliation/PettyCashPanel';
 import { ReconciliationSignoffPanel } from '@/components/admin/reconciliation/ReconciliationSignoffPanel';
 import { BankFeedsPanel } from '@/components/admin/reconciliation/BankFeedsPanel';
+import { codeInWords } from '@/lib/code-in-words';
+import { countOf } from '@/lib/count-words';
 
 const STATUS_COLORS: Record<BankTxStatus, string> = {
   unmatched: 'bg-warning/10 text-warning',
@@ -358,7 +360,7 @@ export default function ReconciliationPage() {
                           </TableCell>
                           <TableCell>
                             <Badge variant="outline" className="text-xs uppercase">
-                              {tx.source}
+                              {codeInWords(tx.source)}
                             </Badge>
                           </TableCell>
                           <TableCell>
@@ -536,7 +538,7 @@ export default function ReconciliationPage() {
                         </TableCell>
                         <TableCell>
                           <Badge variant="outline" className="text-xs uppercase">
-                            {b.source}
+                            {codeInWords(b.source)}
                           </Badge>
                         </TableCell>
                         <TableCell className="text-sm">
@@ -738,7 +740,7 @@ export default function ReconciliationPage() {
               onClick={handleCommit}
               disabled={!previewRows.length || commitImage.isPending}
             >
-              {commitImage.isPending ? 'Importing…' : `Import ${previewRows.length} rows`}
+              {commitImage.isPending ? 'Importing…' : `Import ${countOf(previewRows.length, 'row')}`}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -22,6 +22,10 @@ export interface DealLine {
   discount_pct?: number;
   recurrence: DealRecurrence;
   product_id?: string;
+  /** The product's variant that is sold. The row refuses one that is not the product's. */
+  variant_id?: string;
+  /** What is known at the order for this line: {field key: value}, by the product's delivery fields with known_at "order". The row checks each value. */
+  facts?: Record<string, string>;
   unit_price_locked?: boolean;
 }
 
@@ -53,7 +57,7 @@ const num = (v: unknown): number | null => {
  */
 export function readDealLines(input: unknown): { lines: DealLine[] } | { error: string } {
   if (!Array.isArray(input)) {
-    return { error: 'line_items is a list of lines: [{ description, qty, unit_price_cents, recurrence, product_id? }]' };
+    return { error: 'line_items is a list of lines: [{ description, qty, unit_price_cents, recurrence, product_id?, variant_id? }]' };
   }
   const lines: DealLine[] = [];
   for (let i = 0; i < input.length; i++) {
@@ -75,6 +79,21 @@ export function readDealLines(input: unknown): { lines: DealLine[] } | { error: 
     }
     const productId = raw.product_id == null || raw.product_id === '' ? undefined : String(raw.product_id);
     if (productId && !UUID.test(productId)) return { error: `${at}.product_id must be a product's id (a UUID)` };
+    const variantId = raw.variant_id == null || raw.variant_id === '' ? undefined : String(raw.variant_id);
+    if (variantId && !UUID.test(variantId)) return { error: `${at}.variant_id must be a variant's id (a UUID) — manage_variant list shows the product's` };
+    if (variantId && !productId) return { error: `${at}.variant_id needs the line's product_id: a variant is one of a product's` };
+    let facts: Record<string, string> | undefined;
+    if (raw.facts != null) {
+      if (typeof raw.facts !== 'object' || Array.isArray(raw.facts)) return { error: `${at}.facts is an object of field key → value, e.g. {"handover_point": "ODF 3"}` };
+      if (!productId) return { error: `${at}.facts needs the line's product_id: the fields are the product's (delivery_fields, known_at "order")` };
+      facts = {};
+      for (const [k, v] of Object.entries(raw.facts as Record<string, unknown>)) {
+        if (v == null || String(v).trim() === '') continue;
+        if (typeof v === 'object') return { error: `${at}.facts.${k} is a value (text, a number or a date), not ${JSON.stringify(v)}` };
+        facts[k] = String(v).trim();
+      }
+      if (Object.keys(facts).length === 0) facts = undefined;
+    }
     const description = String(raw.description ?? raw.name ?? '').trim();
     if (!description && !productId) return { error: `${at} needs a description or a product_id` };
     lines.push({
@@ -84,6 +103,8 @@ export function readDealLines(input: unknown): { lines: DealLine[] } | { error: 
       ...(disc ? { discount_pct: disc } : {}),
       recurrence: rec,
       ...(productId ? { product_id: productId.toLowerCase() } : {}),
+      ...(variantId ? { variant_id: variantId.toLowerCase() } : {}),
+      ...(facts ? { facts } : {}),
       ...(raw.unit_price_locked === false ? {} : { unit_price_locked: true }),
     });
   }

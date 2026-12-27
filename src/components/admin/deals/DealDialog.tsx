@@ -27,10 +27,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { CustomerPicker } from '@/components/admin/crm/CustomerPicker';
 import { EMPTY_CUSTOMER, customerChosen, ensureCustomerLead, type CustomerChoice } from '@/lib/customer-choice';
 import { useProducts, type Product } from '@/hooks/useProducts';
+import { useProductVariants } from '@/hooks/useProductVariants';
 import { useLeadsForPicker } from '@/hooks/useInvoices';
 import { useCreateDeal, useUpdateDeal, type Deal } from '@/hooks/useDeals';
 import { usePlatformFormat } from '@/hooks/usePlatformFormat';
 import { dealCalculation, dealValue, type DealLine, type Recurrence } from '@/lib/recurring-value';
+import { readDeliveryFields, type DeliveryField } from '@/lib/delivery-fields';
 import { logger } from '@/lib/logger';
 
 interface DealDialogProps {
@@ -47,16 +49,21 @@ interface Row {
   key: string;
   /** A product's id, or '' for a line written by hand. */
   productId: string;
+  /** The product's variant that is sold (Trusted Core, Gold …), or '' for none. */
+  variantId: string;
   description: string;
   qty: string;
   unitPriceCents: number;
   recurrence: Recurrence;
   discountPct?: number;
+  /** What is known at the order, by the product's fields with known_at "order". */
+  facts: Record<string, string>;
 }
 
 const CUSTOM = 'custom';
+const NO_VARIANT = 'none';
 let rowSeq = 0;
-const emptyRow = (): Row => ({ key: `row-${++rowSeq}`, productId: '', description: '', qty: '1', unitPriceCents: 0, recurrence: 'one_time' });
+const emptyRow = (): Row => ({ key: `row-${++rowSeq}`, productId: '', variantId: '', description: '', qty: '1', unitPriceCents: 0, recurrence: 'one_time', facts: {} });
 
 const PRICE_LABEL: Record<Recurrence, string> = {
   one_time: 'Price',
@@ -71,12 +78,18 @@ const rowsFromDeal = (deal: Deal): Row[] =>
   (deal.line_items ?? []).map((l) => ({
     key: `row-${++rowSeq}`,
     productId: l.product_id ?? '',
+    variantId: l.variant_id ?? '',
     description: l.description ?? '',
     qty: String(l.qty ?? 1),
     unitPriceCents: l.unit_price_cents ?? 0,
     recurrence: l.recurrence === 'month' || l.recurrence === 'year' ? l.recurrence : 'one_time',
     ...(l.discount_pct ? { discountPct: l.discount_pct } : {}),
+    facts: { ...(l.facts ?? {}) },
   }));
+
+/** The product's fields that are known when it is ordered. */
+const orderFields = (p: Product | undefined): DeliveryField[] =>
+  readDeliveryFields(p?.delivery_fields).filter((f) => f.known_at === 'order');
 
 /** A row that says nothing yet is not a line. */
 const isBlank = (r: Row) => !r.productId && !r.description.trim() && r.unitPriceCents === 0;
@@ -134,7 +147,14 @@ export function DealDialog({ open, onOpenChange, leadId, deal }: DealDialogProps
       unit_price_cents: r.unitPriceCents,
       recurrence: r.recurrence,
       ...(r.productId ? { product_id: r.productId } : {}),
+      ...(r.productId && r.variantId ? { variant_id: r.variantId } : {}),
       ...(r.discountPct ? { discount_pct: r.discountPct } : {}),
+      ...(() => {
+        // Only the product's own order fields, and only those filled in.
+        const keys = new Set(orderFields(product).map((f) => f.key));
+        const facts = Object.fromEntries(Object.entries(r.facts).filter(([k, v]) => keys.has(k) && v.trim() !== '').map(([k, v]) => [k, v.trim()]));
+        return r.productId && Object.keys(facts).length > 0 ? { facts } : {};
+      })(),
       // A price the seller set is this customer's price, not the list's.
       ...(product && product.price_cents !== r.unitPriceCents ? { unit_price_locked: true } : {}),
     };
@@ -153,13 +173,13 @@ export function DealDialog({ open, onOpenChange, leadId, deal }: DealDialogProps
 
   const pickProduct = (key: string, id: string) => {
     if (id === CUSTOM) {
-      setRow(key, { productId: '' });
+      setRow(key, { productId: '', variantId: '', facts: {} });
       return;
     }
     const product = products.find((p) => p.id === id);
     if (!product) return;
     const recurrence = productRecurrence(product);
-    setRow(key, { productId: id, description: product.name, unitPriceCents: product.price_cents, recurrence });
+    setRow(key, { productId: id, variantId: '', facts: {}, description: product.name, unitPriceCents: product.price_cents, recurrence });
     // The product's usual term is the starting point, never an overwrite.
     if (recurrence !== 'one_time' && product.default_term_months && term.trim() === '') {
       setTerm(String(product.default_term_months));
@@ -281,6 +301,25 @@ export function DealDialog({ open, onOpenChange, leadId, deal }: DealDialogProps
                         <Trash2 className="h-4 w-4" />
                       </Button>
                     </div>
+                    {product && (
+                      <VariantPicker
+                        product={product}
+                        row={row}
+                        money={money}
+                        onPick={(variantId, label, deltaCents) => setRow(row.key, {
+                          variantId,
+                          description: label ? `${product.name} – ${label}` : product.name,
+                          unitPriceCents: product.price_cents + deltaCents,
+                        })}
+                      />
+                    )}
+                    {product && orderFields(product).length > 0 && (
+                      <OrderFacts
+                        fields={orderFields(product)}
+                        row={row}
+                        onChange={(facts) => setRow(row.key, { facts })}
+                      />
+                    )}
                     {!product && (
                       <Input
                         value={row.description}
@@ -386,5 +425,91 @@ export function DealDialog({ open, onOpenChange, leadId, deal }: DealDialogProps
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/**
+ * Which of the product's variants is sold (2026-12-25). A deal line that named
+ * only the product lost it: the quote, the agreement and the service carry a
+ * variant, and a deal had nowhere to keep one. Drawn only for a product that
+ * has variants; the price is the product's plus the variant's difference.
+ */
+function VariantPicker({ product, row, money, onPick }: {
+  product: Product;
+  row: Row;
+  money: (cents: number) => string;
+  onPick: (variantId: string, label: string, deltaCents: number) => void;
+}) {
+  const { data } = useProductVariants(product.id);
+  const variants = data?.variants ?? [];
+  if (variants.length === 0) return null;
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor={`${row.key}-variant`} className="text-xs text-muted-foreground">Variant</Label>
+      <Select
+        value={row.variantId || NO_VARIANT}
+        onValueChange={(v) => {
+          const variant = variants.find((x) => x.id === v);
+          onPick(variant?.id ?? '', variant?.label ?? '', variant?.priceDeltaCents ?? 0);
+        }}
+      >
+        <SelectTrigger id={`${row.key}-variant`} data-testid="deal-line-variant">
+          <SelectValue placeholder="Select variant…" />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value={NO_VARIANT}>No variant chosen</SelectItem>
+          {variants.map((v) => (
+            <SelectItem key={v.id} value={v.id}>
+              {v.label}
+              {v.priceDeltaCents !== 0 && <> ({v.priceDeltaCents > 0 ? '+' : '−'}{money(Math.abs(v.priceDeltaCents))})</>}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+}
+
+/**
+ * What the product says is known when it is ordered (2026-12-25): a hand-over
+ * point, a site, a model. Asked here, the agreement prints it and the service
+ * starts with it, so nobody types it into the text and again at delivery.
+ * Values are checked by the database by their type.
+ */
+function OrderFacts({ fields, row, onChange }: {
+  fields: DeliveryField[];
+  row: Row;
+  onChange: (facts: Record<string, string>) => void;
+}) {
+  const set = (key: string, value: string) => onChange({ ...row.facts, [key]: value });
+  return (
+    <div className="grid gap-2 sm:grid-cols-2" data-testid="deal-line-facts">
+      {fields.map((f) => (
+        <div key={f.key} className="space-y-1.5">
+          <Label htmlFor={`${row.key}-fact-${f.key}`} className="text-xs text-muted-foreground">
+            {f.label}{f.required ? ' *' : ''}
+          </Label>
+          {f.type === 'choice' ? (
+            <Select value={row.facts[f.key] || NO_VARIANT} onValueChange={(v) => set(f.key, v === NO_VARIANT ? '' : v)}>
+              <SelectTrigger id={`${row.key}-fact-${f.key}`}>
+                <SelectValue placeholder="Not decided" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={NO_VARIANT}>Not decided</SelectItem>
+                {(f.options ?? []).map((o) => <SelectItem key={o} value={o}>{o}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          ) : (
+            <Input
+              id={`${row.key}-fact-${f.key}`}
+              type={f.type === 'date' ? 'date' : f.type === 'number' ? 'number' : 'text'}
+              value={row.facts[f.key] ?? ''}
+              onChange={(e) => set(f.key, e.target.value)}
+              placeholder={f.required ? 'Needed before the agreement is sent' : 'Optional'}
+            />
+          )}
+        </div>
+      ))}
+    </div>
   );
 }

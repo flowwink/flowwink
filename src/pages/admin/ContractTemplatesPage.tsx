@@ -51,6 +51,8 @@ import {
   TranslatePreviewButton,
 } from '@/components/admin/contracts/templates/TemplateParts';
 import { printTemplate } from '@/lib/contract-template-print';
+import { notesForPreview, noteText, stripTemplateComments } from '@/lib/template-comments';
+import { confirmAction } from "@/lib/confirm-action";
 
 /*
  * Contract templates on the admin-surface rule (docs/contributing/admin-surfaces.md,
@@ -207,7 +209,7 @@ export default function ContractTemplatesPage() {
   }, [editingText]);
 
   const dirty = isNew ? !!(draft.name || draft.body_markdown) : !!current && !sameFields(draft, current);
-  const confirmLeave = () => !dirty || window.confirm(`Leave without saving your changes to "${draft.name || 'the new template'}"?`);
+  const confirmLeave = async () => !dirty || (await confirmAction(`Leave without saving your changes to "${draft.name || 'the new template'}"?`));
 
   const canSave = !!draft.name?.trim() && (draft.body_markdown ?? '').trim().length >= 50;
   const save = () => {
@@ -260,13 +262,13 @@ export default function ContractTemplatesPage() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   });
-  const remove = () => {
+  const remove = async () => {
     if (!current) return;
     const used = usage[current.id] ?? 0;
     const why = used
       ? `${used} agreement${used === 1 ? ' was' : 's were'} drafted from it; they keep their own text.`
       : 'No agreement was drafted from it.';
-    if (!window.confirm(`Delete "${current.name}"? ${why}`)) return;
+    if (!(await confirmAction(`Delete "${current.name}"? ${why}`))) return;
     deleteMut.mutate(current.id, {
       onSuccess: () => { toast.success('Template deleted'); navigate('/admin/contracts/templates'); },
       onError: (err) => toast.error(`Delete failed: ${(err as Error).message}`),
@@ -369,9 +371,14 @@ export default function ContractTemplatesPage() {
     (!q || `${t.name} ${t.description ?? ''} ${t.body_markdown}`.toLowerCase().includes(q)));
 
   // Leaving a template with unsaved changes asks first.
-  const pick = (e: React.MouseEvent) => {
-    if (!confirmLeave()) { e.preventDefault(); return; }
+  // The link is held while the question is open, and followed on "Leave".
+  const pick = async (e: React.MouseEvent<HTMLAnchorElement>) => {
+    if (!dirty) { setMobileListOpen(false); return; }
+    e.preventDefault();
+    const to = e.currentTarget.getAttribute('href');
+    if (!to || !(await confirmLeave())) return;
     setMobileListOpen(false);
+    navigate(to);
   };
 
   const list = (
@@ -486,7 +493,7 @@ export default function ContractTemplatesPage() {
   const used = current ? usage[current.id] ?? 0 : 0;
   const body = shownVersion ? shownVersion.body_markdown : draft.body_markdown ?? '';
   /** The text opens with its own `# heading`: that is the document's title, not the name. */
-  const leadsWithHeading = /^\s*#\s+\S/.test(body);
+  const leadsWithHeading = /^\s*#\s+\S/.test(stripTemplateComments(body));
   const known = new Set(products.map((p) => p.name.trim().toLowerCase()));
   const unknownSections = products.length
     ? sectionProducts(draft.body_markdown || '').filter((n) => !known.has(n.toLowerCase()))
@@ -717,7 +724,19 @@ export default function ContractTemplatesPage() {
                     )}
                   >
                     {/* data-source-line on every block: Edit lands on the paragraph you were at. */}
-                    <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeSourceLines]}>{body}</ReactMarkdown>
+                    <ReactMarkdown
+                      remarkPlugins={[remarkGfm]}
+                      rehypePlugins={[rehypeSourceLines]}
+                      components={{
+                        // A note ({{!-- … --}}) is drawn dimmed: it is the template's, never the agreement's.
+                        code: ({ children, ...rest }) => {
+                          const note = noteText(String(children ?? ''));
+                          return note === null
+                            ? <code {...rest}>{children}</code>
+                            : <span data-template-note className="rounded bg-muted/60 px-1.5 py-0.5 text-[0.85em] italic text-muted-foreground">{note}</span>;
+                        },
+                      }}
+                    >{notesForPreview(body)}</ReactMarkdown>
                   </div>
                   </DocumentSheet>
                 ) : (

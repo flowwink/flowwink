@@ -105,6 +105,10 @@ export type DealValueBasis = 'per_period' | 'arr' | 'tcv';
 export interface DealLine extends RecurringLineInput {
   description?: string | null;
   product_id?: string | null;
+  /** The product's variant that is sold; kept with the line to the quote, agreement and service. */
+  variant_id?: string | null;
+  /** What is known at the order: {field key: value} for the product's order fields. */
+  facts?: Record<string, string> | null;
   unit_price_locked?: boolean;
 }
 

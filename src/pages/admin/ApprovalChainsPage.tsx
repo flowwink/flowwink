@@ -16,6 +16,8 @@ import { Badge } from '@/components/ui/badge';
 import { Plus, Trash2, Loader2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { ASSIGNABLE_WORK_ROLES, ROLE_LABELS } from '@/types/cms';
+import { confirmAction } from "@/lib/confirm-action";
+import { codeInWords } from '@/lib/code-in-words';
 
 interface ChainStep {
   sort_order: number;
@@ -108,7 +110,7 @@ export function ChainsSection() {
               <CardContent className="p-3 flex flex-wrap items-center gap-2">
                 <div className="flex-1 min-w-[200px]">
                   <p className="font-medium text-sm">{c.name}</p>
-                  <p className="text-xs text-muted-foreground">{c.entity_type}</p>
+                  <p className="text-xs text-muted-foreground">{codeInWords(c.entity_type)}</p>
                 </div>
                 <div className="flex flex-wrap gap-1">
                   {c.steps.map(s => (
@@ -117,7 +119,7 @@ export function ChainsSection() {
                     </Badge>
                   ))}
                 </div>
-                <Button size="icon" variant="ghost" onClick={() => remove.mutate(c.id)} aria-label="Delete" title="Delete">
+                <Button size="icon" variant="ghost" onClick={async () => { if (await confirmAction(`Delete the chain "${c.name}"?`)) remove.mutate(c.id); }} aria-label="Delete" title="Delete">
                   <Trash2 className="h-3.5 w-3.5" />
                 </Button>
               </CardContent>

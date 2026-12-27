@@ -25,6 +25,8 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from '@/components/ui/collapsible';
+import { confirmAction } from "@/lib/confirm-action";
+import { countOf } from '@/lib/count-words';
 
 // ── CodeMirror theme (reused from CodeEditor) ────────────────────────────────
 
@@ -77,7 +79,7 @@ function ConfigKeyCard({ row }: { row: ConfigRow }) {
           )}
           <span className="text-xs font-mono font-medium truncate flex-1">{row.key}</span>
           <span className="text-[10px] text-muted-foreground shrink-0">
-            {Object.keys(row.value).length} keys
+            {countOf(Object.keys(row.value).length, 'key')}
           </span>
         </button>
       </CollapsibleTrigger>
@@ -134,9 +136,9 @@ export function ConfigRawEditor() {
     setMode('raw');
   }, [json5Blob]);
 
-  const switchToForm = useCallback(() => {
+  const switchToForm = useCallback(async () => {
     if (isDirty) {
-      const ok = window.confirm('You have unsaved changes. Discard?');
+      const ok = await confirmAction('Discard your unsaved changes?');
       if (!ok) return;
     }
     setMode('form');

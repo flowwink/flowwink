@@ -1912,24 +1912,44 @@ async function executeModuleAction(
         return { error: 'email is required for add_lead' };
       }
       // Check if lead already exists
+      // The company the contact belongs to. The skill declared company_id and the insert
+      // left it out: a contact made for a company had none, and the agreement drafted for
+      // it printed the person's name as the customer company (Optic, 2026-12-24).
+      const rawCompany = (args as { company_id?: unknown }).company_id;
+      const companyId = typeof rawCompany === 'string' && rawCompany.trim() ? rawCompany.trim().toLowerCase() : null;
+      if (companyId) {
+        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(companyId)) {
+          return { error: 'company_id must be a company\'s id (a UUID) — find or create it with manage_company first.', code: 'INVALID_INPUT' };
+        }
+        const { data: company, error: companyErr } = await supabase.from('companies').select('id').eq('id', companyId).maybeSingle();
+        if (companyErr) throw new Error(`Company lookup failed: ${companyErr.message}`);
+        if (!company) return { error: `No company with id ${companyId} — find or create it with manage_company first.`, code: 'NOT_FOUND' };
+      }
       const { data: existing, error: existingErr } = await supabase.from('leads')
-        .select('id, email, status, name').eq('email', email).maybeSingle();
+        .select('id, email, status, name, company_id').eq('email', email).maybeSingle();
       if (existingErr) throw new Error(`Lead lookup failed: ${existingErr.message}`);
       if (existing) {
-        // Update existing lead with any new info
+        // Update existing lead with any new info. A company it already has is kept:
+        // moving a contact to another company is manage_leads update, a decision.
         const updates: Record<string, unknown> = {};
         if (name && name !== existing.name) updates.name = name;
         if (phone) updates.phone = phone;
+        if (companyId && !existing.company_id) updates.company_id = companyId;
         if (Object.keys(updates).length > 0) {
           await supabase.from('leads').update(updates).eq('id', existing.id);
         }
-        return { lead_id: existing.id, email: existing.email, status: existing.status, existing: true };
+        return {
+          lead_id: existing.id, email: existing.email, status: existing.status, existing: true,
+          company_id: (updates.company_id as string | undefined) ?? existing.company_id ?? null,
+          ...(companyId && existing.company_id && existing.company_id !== companyId
+            ? { note: 'The contact already belongs to another company, which was kept. Move it with manage_leads update company_id.' } : {}),
+        };
       }
       const { data, error } = await supabase.from('leads').insert({
-        email, name, source, phone,
+        email, name, source, phone, ...(companyId ? { company_id: companyId } : {}),
       }).select().single();
       if (error) throw new Error(`Lead insert failed: ${error.message}`);
-      return { lead_id: data.id, email: data.email, status: data.status, existing: false };
+      return { lead_id: data.id, email: data.email, status: data.status, existing: false, company_id: data.company_id ?? null };
     }
 
     case 'booking': {
@@ -2254,7 +2274,7 @@ async function executeModuleAction(
           try {
             // Loaded on demand: imagescript fetches its zlib wasm from deno.land
             // when the module is evaluated. A static import made EVERY cold start
-            // of agent-execute — all 600+ skills — wait on that fetch, and a
+            // of agent-execute — all 700+ skills — wait on that fetch, and a
             // deno.land outage (or a proxy that rejects it) failed them all.
             const { decode: decodeImage, Image: ScriptImage } = await import('https://deno.land/x/imagescript@1.3.0/mod.ts');
             const decoded = await decodeImage(bytes);
@@ -8670,7 +8690,7 @@ function readGivenDealLines(args: Record<string, unknown>):
     if ('error' in read) {
       return { refusal: {
         error: read.error, code: 'INVALID_INPUT', retryable: true,
-        hint: 'A line: { description, qty, unit_price_cents, recurrence: one_time|month|year, product_id?, discount_pct? }. unit_price_cents is the price of ONE unit per period, excl. VAT, in minor units.',
+        hint: 'A line: { description, qty, unit_price_cents, recurrence: one_time|month|year, product_id?, variant_id?, discount_pct? }. unit_price_cents is the price of ONE unit per period, excl. VAT, in minor units.',
       } };
     }
     out.lines = read.lines;
@@ -15086,7 +15106,12 @@ async function executeDbAction(
         const publicUrl = origin ? `${origin}/quote/${data.accept_token}` : null;
         let emailSent = false;
         let emailError: string | undefined;
-        if (!publicUrl) {
+        // `email: false` issues the link and mails nobody — as manage_invoice send and
+        // send_contract_for_signature do. The quote ignored it and mailed the customer
+        // (Optic, 2026-12-24, while the process was being tested and nothing was to go out).
+        if ((a as { email?: unknown }).email === false) {
+          emailError = 'email: false was passed — no e-mail was sent.';
+        } else if (!publicUrl) {
           emailError = 'Public Site URL is not configured (Admin → Site Settings → General), so no link could be built and no e-mail was sent.';
         } else {
           try {
@@ -16266,8 +16291,14 @@ async function executeDbAction(
         if (readiness && readiness.ready === false) {
           const unresolved = (Array.isArray(readiness.blocking) ? readiness.blocking : [])
             .map((b: { part?: string; items?: string[] }) => `${b.part}: ${(b.items ?? []).join(', ')}`).join('; ');
+          // A refusal, not a failure: the skill works and the text is unfinished. As an
+          // `error` it was HANDLER_ERROR, and three unfinished agreements in a row would
+          // have quarantined the skill that sends every agreement (Optic, 2026-12-24).
           return {
-            error: `Contract ${readiness.contract_number ?? contract.id} is not ready to send for signature — unresolved: ${unresolved}. Fill them in (manage_contract update body_markdown / manage_contract_appendix update), attach what is missing (manage_contract_appendix create), then send again.`,
+            status: 'refused',
+            code: 'CONTRACT_NOT_READY',
+            retryable: false,
+            hint: `Contract ${readiness.contract_number ?? contract.id} is not ready to send for signature — unresolved: ${unresolved}. Fill them in (manage_contract update body_markdown / manage_contract_appendix update), attach what is missing (manage_contract_appendix create), then send again. A value that is the same for every customer belongs in the template (manage_contract_template update), not in each agreement.`,
             blocking: readiness.blocking,
             warnings: readiness.warnings,
           };
@@ -16500,7 +16531,7 @@ async function executeDbAction(
           // deal_id without quote_id drafts the agreement straight from the deal: its lines are
           // the price table, the recurring fee and the services (2026-12-17).
           // billing_interval(_count) is said in the text too ({{billing_interval}}): it wins over the quote there as it does on the row.
-          for (const k of ['title', 'start_date', 'end_date', 'value_cents', 'currency', 'quote_id', 'deal_id', 'company_id', 'org_number', 'counterparty_address', 'billing_interval', 'billing_interval_count']) {
+          for (const k of ['title', 'start_date', 'end_date', 'value_cents', 'currency', 'quote_id', 'deal_id', 'company_id', 'org_number', 'counterparty_address', 'line_facts', 'billing_interval', 'billing_interval_count']) {
             if (a[k] !== undefined) overrides[k] = a[k];
           }
           if (a.deal_id && !a.quote_id) {
@@ -16542,6 +16573,10 @@ async function executeDbAction(
           const { data: ready, error: readyErr } = await supabase.rpc('_contract_signing_readiness', { p_contract_id: row?.contract_id });
           if (readyErr) console.warn(`[manage_contract] readiness of the new agreement was not read: ${readyErr.message}`);
           const undecided = [...new Set(((ready?.blocking ?? []) as Array<{ items?: string[] }>).flatMap((b) => b.items ?? []))];
+          // What each line's product says is known at the order, and what is still
+          // missing of it (2026-12-25): asked now, printed in the text, carried into the service.
+          const { data: orderFacts } = await supabase.rpc('contract_order_facts', { p_contract_id: row?.contract_id });
+          const factLines = Array.isArray(orderFacts?.lines) ? orderFacts.lines as Array<{ missing?: string[] }> : [];
           return {
             created: true, from_template: a.template_id, contract_id: row?.contract_id, title: row?.title, status: row?.status,
             // The agreement exists: a retry would make a second one.
@@ -16551,6 +16586,12 @@ async function executeDbAction(
             ...(undecided.length > 0 ? {
               undecided,
               undecided_hint: 'The text has open values and is not sent until they are decided. Ask the person; never guess one. Write them into the text with action update (body_markdown) on this contract_id; do not create the agreement again. Next time, pass the customer\'s org_number and counterparty_address on create: they go into the text and are kept on the company.',
+            } : {}),
+            ...(factLines.length > 0 ? {
+              order_facts: factLines,
+              ...(factLines.some((l) => (l.missing ?? []).length > 0) ? {
+                order_facts_hint: 'A line\'s product has fields known at the order that are still empty (missing). Ask the person; never guess one. Set them on this draft with set_contract_line_facts (the text is written again with them). Next time pass them on the deal line (facts: {key: value}) or on create (line_facts: {"<line number>": {key: value}}); they are printed in the text and the service starts with them.',
+              } : {}),
             } : {}),
           };
         }

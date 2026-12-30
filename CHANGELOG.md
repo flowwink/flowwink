@@ -9,6 +9,24 @@ Release process: [docs/operators/release-process.md](docs/operators/release-proc
 ## [Unreleased]
 
 ### Changed
+- **A failed read says so.** The accounting dashboard's cards (result, tax, VAT, periods, events to book, needs attention, agent activity) and the archive card drew "No data yet." both when there was nothing and when the read FAILED. A "Needs attention" card that could not be read looked like nothing needed attention. A failed read now says "Could not be read just now. Reload the page to try again.", and an empty card says what will appear there ("Nothing is booked this year yet.", "The books have not been checked yet."). The consolidation and cash-flow tabs put their error through `errorInWords`.
+- **Nobody is "Unknown".** When a name was missing, these places now show what we know, or say what happened, instead of "Unknown":
+  - **Orders list:** an order without a name used to say "Unknown" above the customer's own e-mail. It now shows the e-mail.
+  - **Users list:** a user without a name now shows their e-mail.
+  - **Order and return pages:** "No name given".
+  - **Services and dunning:** "No customer given".
+  - **Stock:** a deleted product is "A removed product".
+  - **Timesheets:** a deleted project is "A removed project", and a user who is gone is "A former user".
+  - **Wiki:** the line under the title says "Someone" when the author is gone.
+- **An error says what failed, in words.** A toast like "Delete failed: new row violates row-level security policy…" used to lose its first half when it was translated. It now reads "Delete failed: You don't have permission to do this…", and a machine prefix such as "TypeError:" is dropped. Errors drawn on the page are translated the same way:
+  - Payslips, Project changes, the agent's day, e-invoicing, the invoice-basis export and Knowledge gaps.
+  - The public order lookup shows its own sentence instead of the database's.
+- **A yes is a yes.** Some places printed a stored value as the machine writes it:
+  - **What an agent asks to do, in the approval queues:** a field read "true" or "false".
+  - **A Flowtable card:** a ticked box read "true" and a multi-choice field showed its options run together with no spaces.
+  - **A booking's answers:** an answer given as an option showed "[object Object]".
+
+  `valueInWords` now words each of these: "Yes" / "No", "a, b", the option's label.
 - **A count is right for one.** About a hundred admin places printed a count beside a plural noun, so a list with a single row read "1 deals", "1 employees", "1 pages", "1 categories". `countOf(n, 'deal')` now words both: "1 deal", "3 deals". Covered: the pipeline tiles, payroll, imports and exports, the bulk dialogs and the toasts. A guard keeps the raw shape out of the admin.
 - **A stored code reads as words.** Some admin screens printed the database's own code where a person reads a word. They now print plain words:
   - the journal's source column ("order_paid" → "Order paid", "invoice_issued" → "Invoice issued")
